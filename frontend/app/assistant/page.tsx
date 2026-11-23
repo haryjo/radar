@@ -35,7 +35,9 @@ export default function AssistantPage() {
   const [threadId] = useState(() => `web-${Math.random().toString(36).slice(2, 10)}`);
   const bottom = useRef<HTMLDivElement>(null);
 
-  useEffect(() => bottom.current?.scrollIntoView({ behavior: "smooth", block: "end" }), [messages]);
+  useEffect(() => {
+    bottom.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [messages]);
 
   function patchLast(update: (m: Message) => Message) {
     setMessages((prev) => [...prev.slice(0, -1), update(prev[prev.length - 1])]);

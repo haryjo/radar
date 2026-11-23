@@ -18,8 +18,10 @@ function useWidth<T extends HTMLElement>() {
 }
 
 function niceMax(value: number) {
-  const magnitude = 10 ** Math.ceil(Math.log10(Math.max(value, 1)));
-  return Math.ceil(value / magnitude) * magnitude || 10;
+  if (value <= 4) return 4;
+  const magnitude = 10 ** Math.floor(Math.log10(value));
+  const step = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].find((s) => s * magnitude >= value) ?? 10;
+  return step * magnitude;
 }
 
 function smoothPath(points: [number, number][]) {

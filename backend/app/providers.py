@@ -53,7 +53,7 @@ class Provider:
 
 PROVIDERS: dict[str, Provider] = {p.id: p for p in [
     Provider("groq", "Groq", "openai", "https://api.groq.com/openai/v1", "groq_api_key",
-             fast="llama-3.1-8b-instant", strong="llama-3.3-70b-versatile", stream_usage=True, free_tier=True,
+             fast="openai/gpt-oss-20b", strong="openai/gpt-oss-120b", stream_usage=True, free_tier=True,
              note="Très rapide, offre gratuite limitée en tokens par minute.",
              keys_url="https://console.groq.com/keys"),
     Provider("gemini", "Google Gemini", "openai", "https://generativelanguage.googleapis.com/v1beta/openai",

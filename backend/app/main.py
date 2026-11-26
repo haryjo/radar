@@ -97,7 +97,8 @@ def _watch_out(watch, with_raw: bool = False) -> dict:
         "last_run": runs[0] if runs else None,
         "history": [r["stats"].get("offers_saved", 0) for r in reversed(runs) if r["status"] != "running"],
         "offers_total": len(offers),
-        "offers_new": sum(1 for o in offers if o["status"] == "new"),
+        "offers_new": sum(1 for o in offers if o["status"] == "new" and o["kept"]),
+        "offers_near": sum(1 for o in offers if not o["kept"]),
         "updated_at": watch.updated_at,
     }
     if with_raw:
@@ -266,21 +267,50 @@ async def stream_run(run_id: int, request: Request):
 
 @app.get("/api/offers")
 def list_offers(watch: str | None = None, status: str | None = None, min_score: int = 0,
-                q: str | None = None, limit: int = 100):
-    return repo.list_offers(watch=watch, status=status, min_score=min_score, search=q, limit=limit)
+                q: str | None = None, limit: int = 100, kept: bool | None = None, sort: str = "recent"):
+    return repo.list_offers(watch=watch, status=status, min_score=min_score, search=q, limit=limit,
+                            kept=kept, sort=sort)
+
+
+class SaveOfferBody(BaseModel):
+    url: str = Field(max_length=2000)
+    title: str = Field(min_length=1, max_length=300)
+    company: str = ""
+    location: str = ""
+    contract: str = ""
+    remote: str = ""
+    salary: str = ""
+    skills: list[str] = Field(default_factory=list)
+    summary: str = ""
+    score: int = 0
+    reasons: list[str] = Field(default_factory=list)
+    source: str = "assistant"
+    query: str = ""
+
+
+@app.post("/api/offers", status_code=201)
+def save_offer(body: SaveOfferBody):
+    """Sauvegarde d'une offre trouvée par la recherche express de l'assistant."""
+    result = repo.save_offers("assistant", [{**body.model_dump(), "kept": True}])
+    if not result["saved"]:
+        raise HTTPException(409, "Offre déjà enregistrée ou invalide")
+    return {"saved": True}
 
 
 @app.get("/api/offers/export.csv")
-def export_offers(watch: str | None = None, status: str | None = None, min_score: int = 0, q: str | None = None):
+def export_offers(watch: str | None = None, status: str | None = None, min_score: int = 0, q: str | None = None,
+                  kept: bool | None = None, sort: str = "recent"):
     """Export tableur (séparateur « ; » et BOM UTF-8 : s'ouvre directement dans Excel en français)."""
-    offers = repo.list_offers(watch=watch, status=status, min_score=min_score, search=q, limit=200)
+    offers = repo.list_offers(watch=watch, status=status, min_score=min_score, search=q, limit=200, kept=kept,
+                              sort=sort)
     buffer = io.StringIO()
     writer = csv.writer(buffer, delimiter=";")
     writer.writerow(["Score", "Poste", "Entreprise", "Lieu", "Contrat", "Télétravail", "Salaire", "Compétences",
-                     "Statut", "Veille", "Trouvée le", "Lien", "Résumé"])
+                     "Statut", "Retenue", "Veille", "Source", "Requête", "Trouvée le", "Lien", "Résumé"])
     for o in offers:
         writer.writerow([o["score"], o["title"], o["company"], o["location"], o["contract"], o["remote"], o["salary"],
-                         ", ".join(o["skills"]), o["status"], o["watch"], (o["found_at"] or "")[:10], o["url"],
+                         ", ".join(o["skills"]), o["status"], "oui" if o["kept"] else "proche", o["watch"],
+                         o.get("source") or "", o.get("query") or "", (o["found_at"] or "")[:10], o["url"],
                          (o["summary"] or "").replace("\n", " ")])
     filename = f"radar-offres-{datetime.now():%Y-%m-%d}.csv"
     return Response("\ufeff" + buffer.getvalue(), media_type="text/csv; charset=utf-8",

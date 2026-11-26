@@ -27,6 +27,9 @@ from . import prompts
 from .schemas import ExtractedOffer, OfferScore, QueryPlan, Triage
 
 
+NEAR_MARGIN = 20  # une offre jusqu'à 20 points sous le score minimum est gardée comme « proche »
+
+
 class WatchState(TypedDict, total=False):
     system: str
     focus: str
@@ -40,6 +43,7 @@ class WatchState(TypedDict, total=False):
     prefilled: list[dict]
     extracted: list[dict]
     kept: list[dict]
+    near: list[dict]
     seen_this_run: list[str]
     retry_urls: list[str]
     pages_read: int
@@ -112,8 +116,12 @@ async def search(state: WatchState, config) -> dict:
     sem = asyncio.Semaphore(4)
     await ctx.progress("search", 0, total, "Recherche en cours")
 
-    async def one(source: str, query: str) -> tuple[str, list[dict]]:
+    search_log: list[dict] = []
+
+    async def one(source: str, query: str) -> tuple[str, str, list[dict]]:
         nonlocal done
+        error = None
+        started = asyncio.get_running_loop().time()
         async with sem:
             try:
                 if source == "web":
@@ -126,16 +134,18 @@ async def search(state: WatchState, config) -> dict:
                         else await run_connector(source, query, limit=20)
                     ctx.stats[f"source:{source}"] += len(found)
             except Exception as exc:  # noqa: BLE001
-                await ctx.log("warning", f"{CONNECTORS.get(source, {}).get('label', source)} : échec pour « {query} »",
-                              error=str(exc)[:160])
+                error = str(exc)[:160] or exc.__class__.__name__
                 found = []
+        search_log.append({"source": source, "label": CONNECTORS[source]["label"], "query": query,
+                           "count": len(found), "error": error,
+                           "ms": int((asyncio.get_running_loop().time() - started) * 1000)})
         done += 1
         await ctx.progress("search", done, total, f"{CONNECTORS[source]['label']} · {query}")
-        return source, found
+        return source, query, found
 
     batches = await asyncio.gather(*(one(s, q) for s, q in jobs))
     merged, blocked = {}, 0
-    for source, batch in batches:
+    for source, query, batch in batches:
         for result in batch:
             url = result.get("url") or ""
             if not url.startswith("http"):
@@ -144,14 +154,18 @@ async def search(state: WatchState, config) -> dict:
                 blocked += 1
                 continue
             entry = dict(result) if source != "web" else {**result, "source": "web"}
+            entry["query"] = query
             if source != "web":
                 entry["structured"] = True
                 entry.setdefault("snippet", result.get("summary", ""))
             merged.setdefault(normalize_url(url), entry)
-    ctx.stats["search_results"] += sum(len(b) for _, b in batches)
+    ctx.stats["search_results"] += sum(len(b) for _, _, b in batches)
     ctx.stats["blocked_domains"] += blocked
     ctx.stats["unique_results"] += len(merged)
     structured = sum(1 for r in merged.values() if r.get("structured"))
+    failed = [s for s in search_log if s["error"]]
+    await ctx.log("search", f"{len(search_log)} recherches, {len(failed)} en échec",
+                  searches=sorted(search_log, key=lambda s: (s["source"], s["query"])))
     await ctx.log("step", f"{len(merged)} résultats uniques, dont {structured} offres structurées "
                           f"(sans lecture de page)", blocked=blocked)
     return {"results": list(merged.values()), "tried": state.get("tried", []) + queries}
@@ -240,6 +254,7 @@ async def read_pages(state: WatchState, config) -> dict:
         nonlocal done
         async with sem:
             page = await read_page(result["url"], focus=state["focus"], ctx=ctx)
+        page = {**page, "query": result.get("query", "")}
         done += 1
         await ctx.progress("read", done, len(web), page.get("title") or result.get("title", ""))
         return page
@@ -279,11 +294,12 @@ async def extract(state: WatchState, config) -> dict:
     offers: list[dict] = []
     for item in state.get("prefilled", []):
         if (o := finalize({k: item.get(k, "") for k in ("title", "company", "location", "contract", "remote",
-                                                         "salary", "skills", "summary", "published")},
+                                                         "salary", "skills", "summary", "published", "query")},
                           item["url"], item.get("source", "api"))):
             offers.append(o)
     for page in pages:
-        if page.get("structured") and (o := finalize(page["structured"], page["url"], "jsonld")):
+        if page.get("structured") and (o := finalize({**page["structured"], "query": page.get("query", "")},
+                                                      page["url"], "jsonld")):
             offers.append(o)
 
     async def one(page: dict) -> dict | None:
@@ -310,6 +326,7 @@ async def extract(state: WatchState, config) -> dict:
             return None
         data = offer.model_dump()
         data["published"] = data["published"] or page.get("published", "")
+        data["query"] = page.get("query", "")
         return finalize(data, page["url"], "web")
 
     if llm_pages:
@@ -361,13 +378,16 @@ async def score(state: WatchState, config) -> dict:
         return scored
 
     scored = [o for o in await asyncio.gather(*(one(o) for o in extracted)) if o]
-    new_kept = [o for o in scored if not o["excluded"] and o["score"] >= watch.config.score_minimum]
+    minimum = watch.config.score_minimum
+    new_kept = [o for o in scored if not o["excluded"] and o["score"] >= minimum]
+    new_near = [o for o in scored if not o["excluded"] and max(minimum - NEAR_MARGIN, 0) <= o["score"] < minimum]
     kept = sorted(state.get("kept", []) + new_kept, key=lambda o: o["score"], reverse=True)
+    near = sorted(state.get("near", []) + new_near, key=lambda o: o["score"], reverse=True)
     if scored:
         await ctx.log("step", f"{len(new_kept)} offres retenues (score ≥ {watch.config.score_minimum})",
                       top=[{"title": o["title"], "score": o["score"]} for o in new_kept[:5]])
     ctx.stats["llm_failures"] += len(retry)
-    return {"kept": kept, "retry_urls": state.get("retry_urls", []) + retry,
+    return {"kept": kept, "near": near, "retry_urls": state.get("retry_urls", []) + retry,
             "last_round": {"results": len(state.get("results", [])), "new": len(state.get("candidates", [])),
                            "kept": len(new_kept)}}
 
@@ -404,19 +424,22 @@ async def save(state: WatchState, config) -> dict:
     later = {normalize_url(u) for u in state.get("retry_urls", [])}
     later |= {normalize_url(o["url"]) for o in all_kept[watch.config.max_resultats:]}
     fields = ("url", "title", "company", "location", "contract", "remote", "salary", "skills", "summary",
-              "contact", "published", "score", "reasons", "red_flags", "source")
+              "contact", "published", "score", "reasons", "red_flags", "source", "query")
+    near = state.get("near", [])[:15]  # offres proches du seuil : visibles dans l'onglet « Proches »
+    payload = [{**{k: o.get(k) for k in fields}, "kept": True} for o in kept] + \
+              [{**{k: o.get(k) for k in fields}, "kept": False} for o in near]
     result = {"saved": 0}
-    if kept:
-        result = await mcp_call("save_offers", {"watch": watch.slug, "run_id": ctx.run_id,
-                                                "offers": [{k: o.get(k) for k in fields} for o in kept]})
+    if payload:
+        result = await mcp_call("save_offers", {"watch": watch.slug, "run_id": ctx.run_id, "offers": payload})
+    ctx.stats["offers_near"] = len(near)
     seen = [u for u in state.get("seen_this_run", []) if u not in later]
     if seen:
         await mcp_call("mark_seen", {"watch": watch.slug, "urls": seen})
     ctx.stats["kept_for_later"] = len(later)
     if later:
         await ctx.log("step", f"{len(later)} page(s) gardée(s) pour la prochaine exécution")
-    ctx.stats["offers_saved"] = int(result.get("saved", 0))
-    await ctx.log("step", f"{ctx.stats['offers_saved']} offres enregistrées via MCP")
+    ctx.stats["offers_saved"] = min(int(result.get("saved", 0)), len(kept))
+    await ctx.log("step", f"{ctx.stats['offers_saved']} offres retenues et {len(near)} proches enregistrées via MCP")
     return {"kept": kept}
 
 

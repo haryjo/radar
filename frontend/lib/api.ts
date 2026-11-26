@@ -22,6 +22,38 @@ export interface Offer {
   red_flags: string[];
   status: OfferStatus;
   found_at: string;
+  kept: boolean;
+  source?: string | null;
+  query?: string | null;
+}
+
+export interface SecretInfo {
+  name: string;
+  label: string;
+  set: boolean;
+  source: "app" | "env" | null;
+  hint: string | null;
+  env: string;
+}
+
+export interface ExpressOffer {
+  title: string;
+  company: string;
+  location: string;
+  url: string;
+  source: string;
+  score: number;
+  reason: string;
+  contract?: string;
+}
+
+export interface SearchLogEntry {
+  source: string;
+  label: string;
+  query: string;
+  count: number;
+  error: string | null;
+  ms: number;
 }
 
 export interface RunStats {
@@ -43,6 +75,7 @@ export interface RunStats {
   jsonld_offers?: number;
   to_analyze?: number;
   direct_offers?: number;
+  offers_near?: number;
   llm_failures?: number;
   search_results?: number;
   offers_extracted?: number;
@@ -88,6 +121,7 @@ export interface Watch {
   last_run: Run | null;
   offers_total: number;
   offers_new: number;
+  offers_near: number;
   history: number[];
   connecteurs: string[];
   live: { run_id: number; offers_kept: number; progress: { stage: string; done: number; total: number; label: string } | null } | null;

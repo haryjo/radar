@@ -18,7 +18,9 @@ CREATE TABLE IF NOT EXISTS offers (
     status TEXT NOT NULL DEFAULT 'new',
     found_at TEXT NOT NULL,
     run_id INTEGER,
-    source TEXT
+    source TEXT,
+    kept INTEGER NOT NULL DEFAULT 1,
+    query TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_offers_watch ON offers(watch, found_at);
 CREATE INDEX IF NOT EXISTS idx_offers_status ON offers(status);
@@ -85,7 +87,8 @@ CREATE TABLE IF NOT EXISTS llm_cache (
 );
 """
 
-MIGRATIONS = [("page_cache", "structured", "TEXT"), ("offers", "source", "TEXT")]
+MIGRATIONS = [("page_cache", "structured", "TEXT"), ("offers", "source", "TEXT"),
+              ("offers", "kept", "INTEGER NOT NULL DEFAULT 1"), ("offers", "query", "TEXT")]
 
 TRACKING_PARAMS = {"utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content",
                    "fbclid", "gclid", "ref", "refid", "trk", "mc_cid", "mc_eid"}

@@ -1,25 +1,26 @@
 "use client";
 
 import clsx from "clsx";
-import { AlertTriangle, ArrowUpRight, Check, EyeOff, MapPin, Send, Star } from "lucide-react";
+import { AlertTriangle, ArrowUpRight, CalendarCheck, Check, EyeOff, MapPin, Send, Star } from "lucide-react";
 import { useState } from "react";
 import { api, type Offer, type OfferStatus } from "@/lib/api";
 import { hostname, hueOf, initials, relativeTime } from "@/lib/format";
 import { Badge, Card, Chip, ScoreRing } from "./ui";
 
-const ACTIONS: { status: OfferStatus; label: string; icon: typeof Star }[] = [
-  { status: "interesse", label: "Intéressé", icon: Star },
-  { status: "postule", label: "Postulé", icon: Send },
-  { status: "ignore", label: "Ignorer", icon: EyeOff },
+/** Statuts de suivi : ils ne contactent personne et ne postulent jamais à ta place.
+ *  Ils organisent ton suivi et apprennent tes goûts à l'agent (mémoire long terme). */
+const ACTIONS: { status: OfferStatus; label: string; icon: typeof Star; help: string; when?: OfferStatus[] }[] = [
+  { status: "interesse", label: "Intéressé", icon: Star, help: "À garder : l'agent favorisera les offres similaires" },
+  { status: "postule", label: "J'ai postulé", icon: Send, help: "Marque que tu as envoyé ta candidature (suivi)" },
+  { status: "entretien", label: "Entretien", icon: CalendarCheck, help: "Tu as obtenu un entretien", when: ["postule", "entretien"] },
+  { status: "ignore", label: "Ignorer", icon: EyeOff, help: "Pas pour moi : l'agent évitera ce type d'offre" },
 ];
 
-const STATUS_LABEL: Record<OfferStatus, string> = {
-  new: "Nouvelle",
-  interesse: "Intéressé",
-  postule: "Postulé",
-  entretien: "Entretien",
-  ignore: "Ignorée",
+const SOURCE_LABEL: Record<string, string> = {
+  web: "Web", jsonld: "Web (fiche structurée)", jobicy: "Jobicy", arbeitnow: "Arbeitnow", remoteok: "Remote OK",
+  himalayas: "Himalayas", apify: "Apify", assistant: "Recherche express",
 };
+
 
 /** Monogramme coloré de l'entreprise, lisible en clair comme en sombre (aucune requête externe). */
 export function CompanyAvatar({ name, url, size = 44 }: { name: string; url: string; size?: number }) {
@@ -96,18 +97,30 @@ export function OfferCard({ offer, onChange, watchName }: { offer: Offer; onChan
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
             <div className="flex flex-wrap items-center gap-1">
               {offer.skills.slice(0, 5).map((s) => <Chip key={s}>{s}</Chip>)}
-              <span className="ml-1 text-[11px] text-muted">
-                {watchName && <>{watchName} · </>}{relativeTime(offer.found_at)}
+              <span className="ml-1 text-[11px] text-muted" title={offer.query ? `Trouvée avec la requête « ${offer.query} »` : undefined}>
+                {SOURCE_LABEL[offer.source ?? "web"] ?? offer.source}
+                {offer.query && <> · « {offer.query.length > 32 ? `${offer.query.slice(0, 32)}…` : offer.query} »</>}
+                {watchName && <> · {watchName}</>} · {relativeTime(offer.found_at)}
               </span>
             </div>
             <div className="flex items-center gap-1">
-              {offer.status !== "new" && offer.status !== "ignore" && <Badge tone="green" dot>{STATUS_LABEL[offer.status]}</Badge>}
-              {ACTIONS.map(({ status, label, icon: Icon }) => (
+              {!offer.kept && offer.status === "new" && <Badge tone="amber">Proche</Badge>}
+              <a
+                href={offer.contact?.startsWith("http") ? offer.contact : offer.url}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex h-7 items-center gap-1 rounded-md bg-accent-soft px-2 text-[12px] font-medium text-accent hover:opacity-85"
+                title="Ouvre l'annonce d'origine pour postuler"
+              >
+                <ArrowUpRight className="size-3.5" />
+                <span className="hidden sm:inline">Ouvrir l'offre</span>
+              </a>
+              {ACTIONS.filter((a) => !a.when || a.when.includes(offer.status)).map(({ status, label, icon: Icon, help }) => (
                 <button
                   key={status}
                   onClick={() => setStatus(offer.status === status ? "new" : status)}
                   disabled={busy !== null}
-                  title={label}
+                  title={help}
                   className={clsx(
                     "inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12px] transition-colors",
                     offer.status === status ? "bg-ink text-canvas" : "text-muted hover:bg-ink/5 hover:text-ink",

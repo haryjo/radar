@@ -60,13 +60,14 @@ def save_offers(watch: str, offers: list[dict], run_id: int | None = None) -> di
     """Enregistre des offres scorées. Les données personnelles sont filtrées côté serveur."""
     if load_watch(watch) is None:
         raise ValueError(f"Veille inconnue : {watch}")
-    return repo.save_offers(watch, offers[:50], run_id)
+    return repo.save_offers(watch, offers[:60], run_id)
 
 
 @mcp.tool()
 def get_new_offers(watch: str | None = None, min_score: int = 0, limit: int = 20) -> list[dict]:
     """Offres au statut 'new' (pas encore traitées par l'utilisateur), les plus récentes d'abord."""
-    return [_compact(o) for o in repo.list_offers(watch=watch, status="new", min_score=min_score, limit=limit)]
+    return [_compact(o) for o in repo.list_offers(watch=watch, status="new", min_score=min_score, limit=limit,
+                                                  kept=True, sort="score")]
 
 
 @mcp.tool()
@@ -99,7 +100,7 @@ async def run_watch(watch: str) -> dict:
 
 def _compact(offer: dict) -> dict:
     keys = ("id", "watch", "title", "company", "location", "contract", "remote", "score", "summary",
-            "reasons", "status", "url", "found_at")
+            "reasons", "status", "url", "found_at", "source", "kept")
     return {k: offer.get(k) for k in keys}
 
 

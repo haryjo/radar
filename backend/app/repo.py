@@ -19,6 +19,7 @@ def offer_id(watch: str, url: str) -> str:
 
 def _row_to_offer(row) -> dict:
     offer = dict(row)
+    offer["kept"] = bool(offer.get("kept", 1))
     for key in ("skills", "reasons", "red_flags"):
         offer[key] = json.loads(offer[key]) if offer.get(key) else []
     return offer
@@ -62,33 +63,42 @@ def save_offers(watch: str, offers: list[dict], run_id: int | None = None) -> di
             score = max(0, min(100, int(raw.get("score") or 0)))
             cursor = conn.execute(
                 """INSERT OR IGNORE INTO offers (id, watch, url, title, company, location, contract, remote, salary,
-                   skills, summary, contact, published, score, reasons, red_flags, status, found_at, run_id, source)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, ?)""",
+                   skills, summary, contact, published, score, reasons, red_flags, status, found_at, run_id, source,
+                   kept, query)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, ?, ?, ?)""",
                 (offer_id(watch, url), watch, url, values["title"], values["company"], values["location"],
                  values["contract"], values["remote"], values["salary"],
                  json.dumps([str(s)[:40] for s in (raw.get("skills") or [])][:15], ensure_ascii=False),
                  values["summary"], values["contact"], values["published"], score,
                  json.dumps([str(s)[:200] for s in (raw.get("reasons") or [])][:5], ensure_ascii=False),
                  json.dumps([str(s)[:200] for s in (raw.get("red_flags") or [])][:5], ensure_ascii=False),
-                 db.now_iso(), run_id, str(raw.get("source") or "web")[:20]))
+                 db.now_iso(), run_id, str(raw.get("source") or "web")[:20],
+                 0 if raw.get("kept") is False else 1, str(raw.get("query") or "")[:200]))
             saved += cursor.rowcount
             skipped += 1 - cursor.rowcount
     return {"saved": saved, "skipped": skipped}
 
 
 def list_offers(watch: str | None = None, status: str | None = None, min_score: int = 0,
-                search: str | None = None, limit: int = 50) -> list[dict]:
+                search: str | None = None, limit: int = 50, kept: bool | None = None,
+                sort: str = "recent") -> list[dict]:
+    """kept=True : offres retenues ; kept=False : offres proches du seuil ; None : toutes."""
     query, params = "SELECT * FROM offers WHERE score >= ?", [min_score]
+    if kept is not None:
+        query += " AND kept = ?"
+        params.append(int(kept))
     if watch:
         query += " AND watch = ?"
         params.append(watch)
-    if status:
-        query += " AND status = ?"
-        params.append(status)
+    if status:  # un statut ou plusieurs séparés par des virgules (ex. « postule,entretien »)
+        statuses = [s for s in status.split(",") if s in OFFER_STATUSES]
+        query += f" AND status IN ({','.join('?' * len(statuses))})" if statuses else " AND 0"
+        params.extend(statuses)
     if search:
         query += " AND (title LIKE ? OR company LIKE ? OR summary LIKE ? OR skills LIKE ?)"
         params += [f"%{search}%"] * 4
-    query += " ORDER BY found_at DESC, score DESC LIMIT ?"
+    query += " ORDER BY score DESC, found_at DESC LIMIT ?" if sort == "score" else \
+        " ORDER BY found_at DESC, score DESC LIMIT ?"
     params.append(max(1, min(limit, 200)))
     with db.get_conn() as conn:
         return [_row_to_offer(r) for r in conn.execute(query, params)]
@@ -224,7 +234,7 @@ def global_stats(days: int = 7) -> dict:
     with db.get_conn() as conn:
         runs = [json.loads(r["stats"] or "{}") for r in
                 conn.execute("SELECT stats FROM runs WHERE started_at >= ? AND status != 'running'", (since,))]
-        new_offers = conn.execute("SELECT COUNT(*) FROM offers WHERE status = 'new'").fetchone()[0]
+        new_offers = conn.execute("SELECT COUNT(*) FROM offers WHERE status = 'new' AND kept = 1").fetchone()[0]
         week_offers = conn.execute("SELECT COUNT(*) FROM offers WHERE found_at >= ?", (since,)).fetchone()[0]
     total = Counter()
     for stats in runs:

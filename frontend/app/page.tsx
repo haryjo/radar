@@ -1,6 +1,6 @@
 "use client";
 
-import { Coins, Download, FileText, Inbox, Search, Sparkles, Zap } from "lucide-react";
+import { Coins, Download, FileText, Inbox, Info, Search, Sparkles, Zap } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { AreaChart, BarChart, Donut, Sparkline } from "@/components/charts";
@@ -12,7 +12,16 @@ import { Card, CardTitle, Empty, ErrorNote, PageHeader, Segmented, Skeleton, Sta
 import { API_URL, api, type Offer, type Stats, type Timeline, type Watch } from "@/lib/api";
 import { compact, percent, shortDay } from "@/lib/format";
 
-type Status = "new" | "interesse" | "postule" | "all";
+type View = "kept" | "near" | "interesse" | "applied" | "all";
+
+/** Chaque onglet = un filtre de l'API. */
+const VIEWS: { value: View; label: string; params: Record<string, string> }[] = [
+  { value: "kept", label: "Retenues", params: { status: "new", kept: "true" } },
+  { value: "near", label: "Proches", params: { status: "new", kept: "false" } },
+  { value: "interesse", label: "Intéressé", params: { status: "interesse" } },
+  { value: "applied", label: "Candidatures", params: { status: "postule,entretien" } },
+  { value: "all", label: "Toutes", params: {} },
+];
 type Metric = "offers" | "tokens" | "already_seen";
 
 const METRICS: { value: Metric; label: string }[] = [
@@ -26,7 +35,8 @@ export default function OffersPage() {
   const [stats, setStats] = useState<Stats | null>(null);
   const [timeline, setTimeline] = useState<Timeline | null>(null);
   const [watches, setWatches] = useState<Watch[]>([]);
-  const [status, setStatus] = useState<Status>("new");
+  const [status, setStatus] = useState<View>("kept");
+  const [sort, setSort] = useState<"recent" | "score">("score");
   const [metric, setMetric] = useState<Metric>("offers");
   const [watch, setWatch] = useState("");
   const [minScore, setMinScore] = useState(0);
@@ -57,8 +67,8 @@ export default function OffersPage() {
   }, [runningKey]);
 
   useEffect(() => {
-    const params = new URLSearchParams({ min_score: String(minScore), limit: "100" });
-    if (status !== "all") params.set("status", status);
+    const params = new URLSearchParams({ min_score: String(minScore), limit: "100", sort,
+      ...VIEWS.find((v) => v.value === status)!.params });
     if (watch) params.set("watch", watch);
     if (query.trim()) params.set("q", query.trim());
     const handle = setTimeout(() => {
@@ -70,11 +80,12 @@ export default function OffersPage() {
         .catch((e: Error) => setError(e.message));
     }, query ? 250 : 0);
     return () => clearTimeout(handle);
-  }, [status, watch, minScore, query, refresh]);
+  }, [status, watch, minScore, query, refresh, sort]);
 
   const exportParams = new URLSearchParams({
     min_score: String(minScore),
-    ...(status !== "all" ? { status } : {}),
+    sort,
+    ...VIEWS.find((v) => v.value === status)!.params,
     ...(watch ? { watch } : {}),
     ...(query.trim() ? { q: query.trim() } : {}),
   }).toString();
@@ -174,16 +185,11 @@ export default function OffersPage() {
 
       {/* Liste des offres */}
       <div className="sticky top-0 z-10 -mx-2 mb-4 flex flex-wrap items-center gap-2 bg-canvas/85 px-2 py-2 backdrop-blur-xl">
-        <Segmented<Status>
-          value={status}
-          onChange={setStatus}
-          options={[
-            { value: "new", label: "Nouvelles" },
-            { value: "interesse", label: "Intéressé" },
-            { value: "postule", label: "Postulé" },
-            { value: "all", label: "Toutes" },
-          ]}
-        />
+        <Segmented<View> value={status} onChange={setStatus} options={VIEWS.map(({ value, label }) => ({ value, label }))} />
+        <select value={sort} onChange={(e) => setSort(e.target.value as "recent" | "score")} className="h-8 rounded-lg border border-line bg-surface px-2 text-[13px]" aria-label="Tri">
+          <option value="score">Meilleur score</option>
+          <option value="recent">Plus récentes</option>
+        </select>
         <select value={watch} onChange={(e) => setWatch(e.target.value)} className="h-8 rounded-lg border border-line bg-surface px-2 text-[13px]">
           <option value="">Toutes les veilles</option>
           {watches.map((w) => <option key={w.slug} value={w.slug}>{w.nom}</option>)}
@@ -202,12 +208,19 @@ export default function OffersPage() {
         </label>
       </div>
 
+      <p className="-mt-1 mb-4 flex items-start gap-1.5 text-[12px] text-muted">
+        <Info className="mt-0.5 size-3.5 shrink-0" />
+        {status === "near"
+          ? "Offres notées un peu sous ton score minimum (jusqu'à 20 points) : elles peuvent quand même t'intéresser."
+          : "Radar ne postule jamais à ta place : « Ouvrir l'offre » mène à l'annonce, et les statuts (Intéressé, J'ai postulé, Entretien) servent à ton suivi et apprennent tes goûts à l'agent."}
+      </p>
+
       {error && <ErrorNote message={`API injoignable : ${error}`} />}
       {!offers && !error && <div className="space-y-3">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-40" />)}</div>}
       {offers && offers.length === 0 && (
         <Empty
           illustration={<RadarIllustration className="size-28" />}
-          title={status === "new" ? "Aucune nouvelle offre pour l'instant" : "Aucune offre ici"}
+          title={status === "kept" ? "Aucune nouvelle offre retenue pour l'instant" : status === "near" ? "Aucune offre proche" : "Aucune offre ici"}
           action={<ButtonLink href="/veilles" variant="primary"><Inbox className="size-4" />Lancer une veille</ButtonLink>}
         >
           Le radar tourne : les prochaines offres apparaîtront ici après l'exécution planifiée de tes veilles.
@@ -215,7 +228,7 @@ export default function OffersPage() {
       )}
       <div className="space-y-3">
         {offers?.map((offer) => (
-          <OfferCard key={offer.id} offer={offer} onChange={replace} watchName={watch ? undefined : watchNames[offer.watch]} />
+          <OfferCard key={offer.id} offer={offer} onChange={replace} watchName={watch ? undefined : watchNames[offer.watch] ?? (offer.watch === "assistant" ? "Assistant" : offer.watch)} />
         ))}
       </div>
     </>

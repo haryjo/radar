@@ -1,7 +1,7 @@
 "use client";
 
 import clsx from "clsx";
-import { AlertTriangle, Check, Cpu, Database, Flag, ShieldCheck, X } from "lucide-react";
+import { AlertTriangle, Check, Cpu, Database, Flag, Search, ShieldCheck, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { streamSSE, type RunEvent, type RunStats } from "@/lib/api";
 import { compact } from "@/lib/format";
@@ -15,6 +15,7 @@ const KINDS: Record<string, { icon: typeof Check; ring: string }> = {
   guardrail: { icon: ShieldCheck, ring: "bg-accent-soft text-accent" },
   warning: { icon: AlertTriangle, ring: "bg-warning/15 text-warning" },
   llm: { icon: Cpu, ring: "bg-chart-3/20 text-warning" },
+  search: { icon: Search, ring: "bg-accent-soft text-accent" },
   error: { icon: X, ring: "bg-danger/12 text-danger" },
 };
 
@@ -242,7 +243,7 @@ export function runVisuals(stats: RunStats) {
       .sort((a, b) => b.calls - a.calls),
     figures: [
       ["Tokens", compact(tokens)],
-      ["Appels LLM", stats.llm_calls ?? 0],
+      ["Offres proches", stats.offers_near ?? 0],
       ["Offres lues sans LLM", stats.direct_offers ?? 0],
       ["Durée", `${stats.duration_s ?? 0} s`],
     ] as [string, string | number][],

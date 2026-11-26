@@ -8,7 +8,7 @@ import { Markdown } from "@/components/markdown";
 import { LiveOffers, StageStepper, Timeline, runVisuals, useRunStream } from "@/components/run-timeline";
 import { useToast } from "@/components/toast";
 import { Button, Card, CardTitle, ErrorNote, PageHeader, RunStatusBadge, Skeleton } from "@/components/ui";
-import { api, type Run } from "@/lib/api";
+import { api, type Run, type SearchLogEntry } from "@/lib/api";
 import { dateTime } from "@/lib/format";
 
 export default function RunPage() {
@@ -49,6 +49,7 @@ export default function RunPage() {
   const visuals = runVisuals(run.stats);
   const later = run.stats.kept_for_later ?? 0;
   const keptLive = stream.offers.filter((o) => o.kept).length;
+  const searches = (stream.events.find((e) => e.kind === "search")?.data?.searches ?? []) as SearchLogEntry[];
 
   return (
     <>
@@ -168,6 +169,44 @@ export default function RunPage() {
                 </Card>
               )}
             </div>
+          )}
+          {searches.length > 0 && (
+            <Card className="overflow-hidden">
+              <details className="group" open={searches.some((x) => x.error)}>
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 text-[13px] font-medium hover:bg-raised/50">
+                  <span>
+                    Détail des recherches · {searches.length} requête{searches.length > 1 ? "s" : ""}
+                    {searches.some((x) => x.error) && <span className="ml-2 text-warning">{searches.filter((x) => x.error).length} en échec</span>}
+                  </span>
+                  <ChevronDown className="size-4 text-muted transition-transform group-open:rotate-180" />
+                </summary>
+                <div className="overflow-x-auto border-t border-line">
+                  <table className="w-full text-[12px]">
+                    <thead>
+                      <tr className="text-left text-[11px] uppercase tracking-wide text-muted">
+                        <th className="px-5 py-2 font-medium">Source</th>
+                        <th className="px-3 py-2 font-medium">Requête</th>
+                        <th className="px-3 py-2 text-right font-medium">Résultats</th>
+                        <th className="px-5 py-2 text-right font-medium">Durée</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {searches.map((x, i) => (
+                        <tr key={i} className="border-t border-line">
+                          <td className="px-5 py-2 font-medium">{x.label}</td>
+                          <td className="px-3 py-2">
+                            <code className="font-mono text-muted">{x.query}</code>
+                            {x.error && <p className="mt-0.5 text-danger">{x.error}</p>}
+                          </td>
+                          <td className={`px-3 py-2 text-right tabular-nums ${x.error ? "text-danger" : x.count ? "" : "text-muted"}`}>{x.error ? "échec" : x.count}</td>
+                          <td className="px-5 py-2 text-right tabular-nums text-muted">{(x.ms / 1000).toFixed(1)} s</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </details>
+            </Card>
           )}
           {finished && run.report && (
             <Card className="p-6">

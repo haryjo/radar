@@ -14,7 +14,7 @@ from typing import Any, Awaitable, Callable
 
 import httpx
 
-from ..config import settings
+from .. import secrets_store
 
 log = logging.getLogger("radar.sources")
 UA = "RadarVeilleBot/1.0 (veille d'offres personnelle)"
@@ -130,7 +130,8 @@ async def himalayas(client: httpx.AsyncClient, query: str, limit: int) -> list[d
 
 async def apify(client: httpx.AsyncClient, query: str, limit: int, actor: str | None = None,
                 actor_input: dict | None = None) -> list[dict]:
-    if not settings.apify_token:
+    token = secrets_store.get("apify")
+    if not token:
         raise RuntimeError("APIFY_TOKEN manquant dans .env")
     if not actor:
         raise RuntimeError("Aucun Actor Apify défini (champ apify_actor de la veille)")
@@ -138,7 +139,7 @@ async def apify(client: httpx.AsyncClient, query: str, limit: int, actor: str | 
     if not payload:
         payload = {"query": query, "maxItems": limit}
     resp = await client.post(f"https://api.apify.com/v2/acts/{actor.replace('/', '~')}/run-sync-get-dataset-items",
-                             params={"token": settings.apify_token, "limit": limit, "clean": "true"},
+                             params={"token": token, "limit": limit, "clean": "true"},
                              json=payload, timeout=310)
     resp.raise_for_status()
     items = resp.json()
@@ -164,7 +165,7 @@ CONNECTORS: dict[str, dict] = {
 
 
 def connector_configured(cid: str) -> bool:
-    return cid != "apify" or bool(settings.apify_token)
+    return cid != "apify" or bool(secrets_store.get("apify"))
 
 
 async def run_connector(cid: str, query: str, limit: int = 20, **kwargs) -> list[dict]:

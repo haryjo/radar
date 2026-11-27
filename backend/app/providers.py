@@ -35,8 +35,8 @@ class Provider:
     def api_key(self) -> str:
         if not self.key_attr:
             return "ollama"
-        value = (getattr(settings, self.key_attr, "") or "").strip()
-        return "" if value.startswith("#") else value  # protège contre un commentaire collé à la valeur
+        from . import secrets_store  # clé saisie dans l'app, sinon celle de .env
+        return secrets_store.get(self.id)
 
     def configured(self) -> bool:
         return bool(self.api_key())

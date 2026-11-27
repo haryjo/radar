@@ -2,13 +2,14 @@
 
 import clsx from "clsx";
 import {
-  ArrowDown, ArrowUp, Brain, CheckCircle2, Gauge, KeyRound, ListRestart, Lock, Pin, RefreshCw, Save, Sparkles, Zap,
+  AlertTriangle, ArrowDown, ChevronDown, ArrowUp, Brain, CheckCircle2, Gauge, KeyRound, ListRestart, Lock, Pin, RefreshCw, Save, Sparkles, Zap,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { BarChart } from "@/components/charts";
 import { useToast } from "@/components/toast";
 import { Badge, Button, Card, CardTitle, ErrorNote, PageHeader, Skeleton } from "@/components/ui";
-import { api, type LLMOverview, type LLMSettings, type LLMStats, type ProviderInfo, type RoutingMode } from "@/lib/api";
+import { KeyField } from "@/components/key-field";
+import { api, type SecretInfo, type LLMOverview, type LLMSettings, type LLMStats, type ProviderInfo, type RoutingMode } from "@/lib/api";
 import { compact, hueOf, initials } from "@/lib/format";
 
 const MODES: { value: RoutingMode; title: string; icon: typeof Pin; text: string }[] = [
@@ -72,6 +73,7 @@ export default function ModelsPage() {
   const [saving, setSaving] = useState(false);
   const [tests, setTests] = useState<Record<string, TestResult | "loading">>({});
   const [catalog, setCatalog] = useState<Record<string, string[]>>({});
+  const [secrets, setSecrets] = useState<SecretInfo[]>([]);
 
   const load = useCallback(() => {
     api<LLMOverview>("/api/llm")
@@ -81,6 +83,7 @@ export default function ModelsPage() {
       })
       .catch((e: Error) => setError(e.message));
     api<LLMStats>("/api/llm/stats?days=7").then(setStats).catch(() => null);
+    api<SecretInfo[]>("/api/secrets").then(setSecrets).catch(() => null);
   }, []);
 
   useEffect(() => {
@@ -281,6 +284,17 @@ export default function ModelsPage() {
                       <a href={p.keys_url} target="_blank" rel="noreferrer" className="text-accent hover:underline">Obtenir une clé</a>
                     )}
                   </p>
+                  {!p.local && secrets.find((x) => x.name === p.id) && (
+                    <div className="mt-2.5 max-w-xl">
+                      <KeyField
+                        secret={secrets.find((x) => x.name === p.id)!}
+                        onChange={(next) => {
+                          setSecrets((all) => all.map((x) => (x.name === next.name ? next : x)));
+                          load();
+                        }}
+                      />
+                    </div>
+                  )}
                 </div>
                 <div className="flex items-center gap-1">
                   {active && (
@@ -348,6 +362,37 @@ export default function ModelsPage() {
         })}
       </div>
 
+      {/* Autres intégrations */}
+      <h2 className="mb-1 font-semibold tracking-tight">Autres clés</h2>
+      <p className="mb-3 text-[13px] text-muted">Chiffrées sur le serveur, jamais réaffichées. Une clé saisie ici remplace celle de .env.</p>
+      <Card className="mb-10 divide-y divide-line">
+        {[
+          { name: "apify", title: "Apify", text: "Pour la source « Apify » des veilles (scraping via un Actor).", url: "https://console.apify.com/settings/integrations" },
+          { name: "telegram_bot_token", title: "Bot Telegram", text: "Jeton donné par @BotFather, pour recevoir les nouvelles offres.", url: "https://t.me/BotFather" },
+          { name: "telegram_chat_id", title: "Identifiant de chat Telegram", text: "Ton chat_id (écris d'abord un message à ton bot).", url: "" },
+        ].map((item) => {
+          const secret = secrets.find((x) => x.name === item.name);
+          return (
+            <div key={item.name} className="grid gap-3 p-5 md:grid-cols-[1fr_minmax(0,1.3fr)] md:items-center">
+              <div>
+                <p className="text-sm font-medium">{item.title}</p>
+                <p className="text-[12px] text-muted">
+                  {item.text}{" "}
+                  {item.url && <a href={item.url} target="_blank" rel="noreferrer" className="text-accent hover:underline">Ouvrir</a>}
+                </p>
+              </div>
+              {secret && (
+                <KeyField
+                  secret={secret}
+                  placeholder={item.name === "telegram_chat_id" ? "123456789" : undefined}
+                  onChange={(next) => setSecrets((all) => all.map((x) => (x.name === next.name ? next : x)))}
+                />
+              )}
+            </div>
+          );
+        })}
+      </Card>
+
       {/* Réglages avancés */}
       <Card className="mb-10 grid gap-5 p-5 md:grid-cols-3">
         <label className="block">
@@ -409,16 +454,25 @@ export default function ModelsPage() {
             </table>
           </Card>
           {stats.errors.length > 0 && (
-            <Card className="p-5 lg:col-span-2">
-              <CardTitle>Dernières erreurs</CardTitle>
-              <ul className="space-y-2 text-[12px]">
-                {stats.errors.map((e, i) => (
-                  <li key={i} className="flex gap-3">
-                    <span className="w-44 shrink-0 truncate font-mono text-muted">{e.model}</span>
-                    <span className="line-clamp-1 text-danger">{e.error}</span>
-                  </li>
-                ))}
-              </ul>
+            <Card className="overflow-hidden lg:col-span-2">
+              <details className="group">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 text-[13px] font-medium hover:bg-raised/50">
+                  <span className="inline-flex items-center gap-2">
+                    <AlertTriangle className="size-4 text-warning" />
+                    Dernières erreurs
+                    <span className="rounded-full bg-warning/15 px-1.5 text-[11px] text-warning">{stats.errors.length}</span>
+                  </span>
+                  <ChevronDown className="size-4 text-muted transition-transform group-open:rotate-180" />
+                </summary>
+                <ul className="space-y-2.5 border-t border-line px-5 py-4 text-[12px]">
+                  {stats.errors.map((e, i) => (
+                    <li key={i} className="grid gap-0.5 sm:grid-cols-[180px_1fr] sm:gap-3">
+                      <span className="truncate font-mono text-muted">{e.model}</span>
+                      <span className="break-words text-danger">{e.error}</span>
+                    </li>
+                  ))}
+                </ul>
+              </details>
             </Card>
           )}
         </div>

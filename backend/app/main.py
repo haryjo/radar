@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
 
 from . import db, repo
-from . import llm
+from . import llm, secrets_store
 from .agent.chat_graph import build_chat_graph, tool_preview
 from .config import settings
 from .providers import (PROVIDERS, TASK_LABELS, LLMSettings, describe_all, dumps_settings, load_llm_settings,
@@ -370,7 +370,7 @@ def setup_status():
         "profile": cv.exists() and len(cv.read_text(encoding="utf-8").strip()) > 200,
         "watch": any(w.valid for w in watches),
         "run": any(r["status"] == "success" for r in runs),
-        "telegram": bool(settings.telegram_bot_token and settings.telegram_chat_id),
+        "telegram": bool(secrets_store.get("telegram_bot_token") and secrets_store.get("telegram_chat_id")),
     }
 
 
@@ -399,6 +399,38 @@ def _llm_payload() -> dict:
     current = load_llm_settings()
     return {"settings": dumps_settings(current), "providers": describe_all(current),
             "blocked": llm.blocked_status(), "tasks": TASK_LABELS}
+
+
+class SecretBody(BaseModel):
+    value: str = Field(min_length=1, max_length=500)
+
+
+@app.get("/api/secrets")
+def list_secrets():
+    """État des clés : jamais leur valeur, seulement « définie », la provenance et les 4 derniers caractères."""
+    return secrets_store.describe()
+
+
+@app.put("/api/secrets/{name}")
+def put_secret(name: str, body: SecretBody):
+    try:
+        secrets_store.set_secret(name, body.value)
+    except KeyError as exc:
+        raise HTTPException(404, "Clé inconnue") from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    llm.clear_model_cache()
+    llm.reset_breakers()
+    return next(s for s in secrets_store.describe() if s["name"] == name)
+
+
+@app.delete("/api/secrets/{name}")
+def delete_secret(name: str):
+    if name not in secrets_store.SECRETS:
+        raise HTTPException(404, "Clé inconnue")
+    secrets_store.delete_secret(name)
+    llm.clear_model_cache()
+    return next(s for s in secrets_store.describe() if s["name"] == name)
 
 
 @app.get("/api/llm")

@@ -25,7 +25,7 @@ function bodyOf(content: string) {
   return content.replace(/^---[\s\S]*?---\s*/, "");
 }
 
-export function WatchEditor({ slug, initial }: { slug?: string; initial: string }) {
+export function WatchEditor({ slug, initial, embedded = false }: { slug?: string; initial: string; embedded?: boolean }) {
   const router = useRouter();
   const toast = useToast();
   const isNew = !slug;
@@ -121,14 +121,7 @@ export function WatchEditor({ slug, initial }: { slug?: string; initial: string 
   }
 
   const canSave = validation?.valid && (isNew ? /^[a-z0-9][a-z0-9-]{1,60}$/.test(newSlug) : dirty);
-
-  return (
-    <>
-      <PageHeader
-        title={isNew ? "Nouvelle veille" : "Modifier la veille"}
-        description={isNew ? "Décris ce que tu cherches : l'agent s'occupe du reste, selon le planning choisi." : `config/veilles/${slug}.md`}
-        actions={
-          <>
+  const ACTIONS = (<>
             {!isNew && <Button variant="danger" onClick={remove}><Trash2 className="size-4" /></Button>}
             <ButtonLink href="/veilles" variant="ghost">Annuler</ButtonLink>
             <Button onClick={() => save(true)} disabled={!validation?.valid || (isNew && !canSave)} loading={saving}>
@@ -137,9 +130,20 @@ export function WatchEditor({ slug, initial }: { slug?: string; initial: string 
             <Button variant="primary" onClick={() => save(false)} disabled={!canSave} loading={saving}>
               <Save className="size-4" />{saved ? "Enregistré" : "Enregistrer"}
             </Button>
-          </>
-        }
-      />
+          </>);
+
+
+  return (
+    <>
+      {embedded ? (
+        <div className="mb-4 flex flex-wrap items-center justify-end gap-2">{ACTIONS}</div>
+      ) : (
+        <PageHeader
+          title={isNew ? "Nouvelle veille" : "Modifier la veille"}
+          description={isNew ? "Décris ce que tu cherches : l'agent s'occupe du reste, selon le planning choisi." : `config/veilles/${slug}.md`}
+          actions={ACTIONS}
+        />
+      )}
 
       {isNew && (
         <label className="mb-4 block">

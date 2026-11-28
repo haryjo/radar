@@ -544,6 +544,13 @@ async def chat(body: ChatBody):
                                 yield {"data": json.dumps({"type": "tool_result", "name": message.name,
                                                            "preview": tool_preview(message.content)},
                                                           ensure_ascii=False)}
+                                if message.name == "recherche_express":
+                                    # Les offres trouvées s'affichent en cartes dans le chat
+                                    try:
+                                        found = json.loads(llm.content_text(message))
+                                        yield {"data": json.dumps({"type": "offers", **found}, ensure_ascii=False)}
+                                    except (json.JSONDecodeError, TypeError):
+                                        pass
         except GraphRecursionError:
             yield {"data": json.dumps({"type": "error", "message": "Limite d'étapes atteinte (garde-fou)."})}
         except Exception as exc:  # noqa: BLE001

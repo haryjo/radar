@@ -1,18 +1,20 @@
 "use client";
 
 import clsx from "clsx";
-import { ArrowUp, Radar, Search, Sparkles, Target, Wrench } from "lucide-react";
+import { ArrowUp, ArrowUpRight, Bookmark, BookmarkCheck, Radar, Sparkles, Target, Wrench, Zap } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ChatIllustration } from "@/components/illustrations";
 import { Markdown } from "@/components/markdown";
 import { PageHeader } from "@/components/ui";
-import { streamSSE } from "@/lib/api";
+import { api, streamSSE, type ExpressOffer, type SearchLogEntry } from "@/lib/api";
+import { useToast } from "@/components/toast";
 
 interface Message {
   role: "user" | "assistant";
   content: string;
   tools: { name: string; detail: string }[];
   error?: string;
+  express?: { offers: ExpressOffer[]; sources: SearchLogEntry[]; total: number; duration: number };
 }
 
 type ChatEvent =
@@ -20,11 +22,12 @@ type ChatEvent =
   | { type: "tool_call"; name: string; args: Record<string, unknown> }
   | { type: "tool_result"; name: string; preview: string }
   | { type: "error"; message: string }
+  | { type: "offers"; offers: ExpressOffer[]; sources: SearchLogEntry[]; total_found: number; duration_s: number }
   | { type: "done" };
 
 const SUGGESTIONS = [
+  { icon: Zap, text: "Cherche maintenant des offres de développeur Python à Antananarivo ou en télétravail" },
   { icon: Sparkles, text: "Quelles sont mes meilleures nouvelles offres ?" },
-  { icon: Search, text: "Cherche des stages Python à Antananarivo publiés cette semaine" },
   { icon: Target, text: "Quelles compétences reviennent le plus dans les offres retenues ?" },
 ];
 
@@ -53,6 +56,9 @@ export default function AssistantPage() {
         if (event.type === "token") patchLast((m) => ({ ...m, content: (m.content + event.content).replace(/^\s+/, "") }));
         if (event.type === "tool_call") patchLast((m) => ({ ...m, tools: [...m.tools, { name: event.name, detail: Object.values(event.args ?? {}).join(", ") }] }));
         if (event.type === "error") patchLast((m) => ({ ...m, error: event.message }));
+        if (event.type === "offers") {
+          patchLast((m) => ({ ...m, express: { offers: event.offers, sources: event.sources, total: event.total_found, duration: event.duration_s } }));
+        }
       }, { method: "POST", body: JSON.stringify({ message: text, thread_id: threadId }) });
     } catch (e) {
       patchLast((m) => ({ ...m, error: (e as Error).message }));
@@ -103,6 +109,7 @@ export default function AssistantPage() {
                     ))}
                   </div>
                 )}
+                {m.express && <ExpressResults {...m.express} />}
                 {m.content ? (
                   <Markdown>{m.content}</Markdown>
                 ) : (
@@ -133,6 +140,68 @@ export default function AssistantPage() {
           <ArrowUp className="size-4" />
         </button>
       </form>
+    </div>
+  );
+}
+
+
+const SOURCE_LABEL: Record<string, string> = {
+  web: "Web", jsonld: "Web", jobicy: "Jobicy", arbeitnow: "Arbeitnow", remoteok: "Remote OK", himalayas: "Himalayas",
+};
+
+/** Résultats de la recherche express : cartes notées, sources consultées, sauvegarde en un clic. */
+function ExpressResults({ offers, sources, total, duration }: { offers: ExpressOffer[]; sources: SearchLogEntry[]; total: number; duration: number }) {
+  const toast = useToast();
+  const [saved, setSaved] = useState<Record<string, boolean>>({});
+
+  async function save(offer: ExpressOffer) {
+    try {
+      await api("/api/offers", {
+        method: "POST",
+        body: JSON.stringify({ ...offer, reasons: offer.reason ? [offer.reason] : [], source: offer.source, query: "recherche express" }),
+      });
+      setSaved((s) => ({ ...s, [offer.url]: true }));
+      toast("Offre ajoutée à tes offres (veille « assistant »).");
+    } catch (e) {
+      toast((e as Error).message, "error");
+    }
+  }
+
+  return (
+    <div className="space-y-2">
+      <p className="text-[12px] text-muted">
+        {total} résultats en {duration} s · sources :{" "}
+        {sources.map((src, i) => (
+          <span key={src.source} className={src.error ? "text-danger" : undefined} title={src.error ?? undefined}>
+            {i > 0 && ", "}{src.label} ({src.error ? "échec" : src.count})
+          </span>
+        ))}
+      </p>
+      <ul className="grid gap-2 sm:grid-cols-2">
+        {offers.slice(0, 8).map((o) => (
+          <li key={o.url} className="flex flex-col rounded-xl border border-line bg-surface p-3">
+            <div className="flex items-start gap-2.5">
+              <span className={`grid size-8 shrink-0 place-items-center rounded-lg text-[12px] font-semibold tabular-nums ${o.score >= 70 ? "bg-success/12 text-success" : o.score >= 50 ? "bg-accent-soft text-accent" : "bg-ink/[0.06] text-muted"}`}>
+                {o.score}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="line-clamp-2 text-[13px] font-medium leading-snug">{o.title}</p>
+                <p className="truncate text-[11px] text-muted">{[o.company, o.location, SOURCE_LABEL[o.source] ?? o.source].filter(Boolean).join(" · ")}</p>
+              </div>
+            </div>
+            {o.reason && <p className="mt-2 line-clamp-2 text-[12px] text-ink/75">{o.reason}</p>}
+            <div className="mt-auto flex gap-1.5 pt-2.5">
+              <a href={o.url} target="_blank" rel="noreferrer" className="inline-flex h-7 items-center gap-1 rounded-md bg-accent-soft px-2 text-[12px] font-medium text-accent">
+                <ArrowUpRight className="size-3.5" />Ouvrir
+              </a>
+              <button onClick={() => save(o)} disabled={saved[o.url]} className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12px] text-muted hover:bg-ink/5 hover:text-ink disabled:text-success">
+                {saved[o.url] ? <BookmarkCheck className="size-3.5" /> : <Bookmark className="size-3.5" />}
+                {saved[o.url] ? "Gardée" : "Garder"}
+              </button>
+            </div>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

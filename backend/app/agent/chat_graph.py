@@ -14,6 +14,7 @@ from langgraph.prebuilt import ToolNode, tools_condition
 
 from ..guardrails import SYSTEM_RULES, wrap_untrusted
 from ..llm import chat_runnable
+from ..quick_search import quick_search, to_tool_text
 from ..tools.mcp_client import mcp_call
 from ..tools.profile_rag import profile_index
 from ..tools.web import read_page, search_web
@@ -26,8 +27,11 @@ CHAT_SYSTEM = SYSTEM_RULES + """
 
 # Rôle
 Tu es Radar, l'assistant de veille d'offres de l'utilisateur. Réponds en français, de façon concise et structurée.
-- Pour les offres déjà trouvées par les veilles, utilise d'abord nouvelles_offres ou chercher_offres.
-- Pour une information récente, utilise recherche_web puis lire_page.
+- Pour chercher des offres maintenant (sans veille), utilise recherche_express, puis résume les meilleures
+  en citant leur score et leur lien. Les offres s'affichent aussi en cartes dans l'interface.
+- Pour les offres déjà trouvées par les veilles, utilise nouvelles_offres ou chercher_offres.
+- Pour une information précise sur une page, utilise lire_page ; pour une recherche web libre, recherche_web.
+- N'appelle QUE les outils fournis, avec leur nom exact.
 - Pour juger l'adéquation avec le candidat, utilise chercher_profil.
 - Cite toujours l'URL source d'une offre. N'invente jamais d'offre."""
 
@@ -88,9 +92,21 @@ async def retours_utilisateur(veille: str) -> str:
     return _json(await mcp_call("get_feedback_summary", {"watch": veille}))
 
 
+@tool
+async def recherche_express(requete: str, localisation: str = "", sources: list[str] | None = None) -> str:
+    """Recherche d'offres immédiate, sans créer de veille : interroge en parallèle les API d'emploi et le web,
+    puis note chaque offre selon le profil. À utiliser quand l'utilisateur veut chercher des offres maintenant.
+    sources possibles : web, jobicy, himalayas, remoteok, arbeitnow (toutes par défaut)."""
+    result = await quick_search(requete, localisation, sources)
+    return to_tool_text(result)
+
+
 # Garde-fou : aucun outil d'écriture n'est exposé à la conversation.
-TOOLS = [recherche_web, lire_page, chercher_profil, nouvelles_offres, chercher_offres, lister_veilles,
-         retours_utilisateur]
+TOOLS = [recherche_express, recherche_web, lire_page, chercher_profil, nouvelles_offres, chercher_offres,
+         lister_veilles, retours_utilisateur]
+TOOL_NAMES = ", ".join(t.name for t in TOOLS)
+INVALID_TOOL_MARKERS = ("tool call validation", "not in request.tools", "tool_use_failed",
+                        "failed to call a function", "invalid tool", "unknown tool")
 
 
 def _count_tokens(messages) -> int:

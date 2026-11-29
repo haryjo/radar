@@ -7,7 +7,7 @@ soit le fournisseur (certains refusent les contenus d'outil structurés).
 import json
 import logging
 
-from langchain_core.messages import SystemMessage, trim_messages
+from langchain_core.messages import HumanMessage, SystemMessage, trim_messages
 from langchain_core.tools import tool
 from langgraph.graph import START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
@@ -125,7 +125,18 @@ def build_chat_graph(checkpointer):
         model, _ = chat_runnable(TOOLS)
         history = trim_messages(state["messages"], max_tokens=MAX_HISTORY_TOKENS, strategy="last",
                                 token_counter=_count_tokens, start_on="human", include_system=False)
-        return {"messages": [await model.ainvoke([system, *history])]}
+        messages = [system, *history]
+        for attempt in range(3):
+            try:
+                return {"messages": [await model.ainvoke(messages)]}
+            except Exception as exc:  # noqa: BLE001
+                # Le modèle a inventé un outil (ex. « ouvrir_page ») : on lui rappelle la liste exacte.
+                if attempt == 2 or not any(m in str(exc).lower() for m in INVALID_TOOL_MARKERS):
+                    raise
+                log.warning("Outil inexistant demandé par le modèle, nouvel essai : %s", str(exc)[:160])
+                messages = [*messages, HumanMessage(
+                    f"(Note système) Ton précédent appel d'outil était invalide. Outils disponibles, noms exacts : "
+                    f"{TOOL_NAMES}. Réessaie avec l'un d'eux, ou réponds directement sans outil.")]
 
     graph = StateGraph(MessagesState)
     graph.add_node("agent", agent)

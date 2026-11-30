@@ -72,6 +72,23 @@ sites d'emploi (offre complète, sans LLM). Les pages rendues en JavaScript pass
 **Apify** : renseigne `APIFY_TOKEN`, coche Apify dans la veille, puis indique l'Actor (ex. `auteur/nom-actor`)
 et, si besoin, son entrée JSON où `{requete}` est remplacé par chaque requête.
 
+## Offres retenues, proches et suivi
+
+- **Retenues** : score supérieur ou égal au score minimum de la veille.
+- **Proches** : jusqu'à 20 points sous ce seuil. Elles sont enregistrées aussi, pour ne rien rater.
+- Chaque offre indique sa **source** (web, fiche JSON-LD, Jobicy...) et la **requête** qui l'a trouvée ;
+  la page d'une exécution détaille chaque recherche (résultats, durée, erreur).
+- **Radar ne postule jamais à ta place.** « Ouvrir l'offre » mène à l'annonce ; « Intéressé »,
+  « J'ai postulé », « Entretien » et « Ignorer » servent à ton suivi (onglet Candidatures) et apprennent
+  tes goûts à l'agent.
+- Chaque veille a ses onglets **Offres**, **Exécutions** et **Réglages**.
+
+## Recherche express dans l'assistant
+
+Sans créer de veille : « Cherche des offres de développeur Python à Antananarivo ». L'agent interroge
+toutes les sources en parallèle, note les offres en un seul appel groupé et les affiche en cartes ; le
+bouton « Garder » les ajoute à tes offres.
+
 ## Suivi en direct
 
 Pendant une exécution, l'interface affiche la frise des étapes (Préparation, Recherche, Tri, Lecture,
@@ -97,7 +114,11 @@ La page **Modèles** de l'interface permet de choisir les fournisseurs actifs, l
 | Anthropic (Claude) | `ANTHROPIC_API_KEY` | non |
 | Ollama | aucune (local) | oui |
 
-Les clés restent dans `.env` et ne sont jamais envoyées au navigateur. Les identifiants de modèles
+Les clés se saisissent **dans l'app** (page Modèles) ou dans `.env`. Une clé saisie dans l'app est
+chiffrée sur le serveur (Fernet, clé `RADAR_SECRET_KEY` ou fichier généré dans le volume de données),
+prioritaire sur `.env`, et n'est **jamais renvoyée au navigateur** : l'interface n'affiche que sa
+provenance et ses 4 derniers caractères. Radar est prévu pour un usage local : n'expose pas le port 3000
+sur Internet sans authentification devant. Les identifiants de modèles
 changent souvent : bouton **Charger la liste des modèles** pour voir ceux disponibles, puis **Tester**.
 
 **Trois modes de routage** (`backend/app/llm.py`) :

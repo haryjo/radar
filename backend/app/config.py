@@ -34,6 +34,13 @@ class Settings(BaseSettings):
     mcp_port: int = 8001
     cors_origins: str = "http://localhost:3000"
 
+    # Sécurité
+    # Jeton partagé entre l'interface et l'API : si défini, toute route /api (sauf /api/health) l'exige.
+    api_token: str = ""
+    # Autorise la lecture d'URL privées (localhost, réseau local). À laisser désactivé : protection SSRF.
+    allow_private_urls: bool = False
+    max_page_bytes: int = 3_000_000
+
     # RAG
     embedding_model: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
     reranker_model: str = "ms-marco-MultiBERT-L-12"

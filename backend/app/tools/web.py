@@ -17,10 +17,34 @@ from ..config import settings
 from ..context import RunContext
 from ..guardrails import domain_of, is_blocked
 from .embeddings import aembed
+from .url_guard import UnsafeURLError, ensure_public_url
 
 log = logging.getLogger("radar.web")
 USER_AGENT = "RadarVeilleBot/1.0 (veille d'offres personnelle; respecte robots.txt)"
-MAX_HTML_BYTES = 3_000_000
+MAX_REDIRECTS = 5
+
+
+async def _safe_get(client: httpx.AsyncClient, url: str, max_bytes: int | None = None) -> httpx.Response:
+    """GET avec redirections suivies à la main : chaque étape passe la protection SSRF.
+    Le corps est lu en flux et coupé à max_bytes (une page géante ne peut pas saturer la mémoire)."""
+    max_bytes = max_bytes or settings.max_page_bytes
+    for _ in range(MAX_REDIRECTS + 1):
+        await ensure_public_url(url)
+        async with client.stream("GET", url) as resp:
+            if resp.is_redirect and resp.headers.get("location"):
+                url = str(resp.url.join(resp.headers["location"]))
+                continue
+            body = bytearray()
+            async for chunk in resp.aiter_bytes():
+                body.extend(chunk)
+                if len(body) > max_bytes:
+                    del body[max_bytes:]
+                    break
+            # Le corps est déjà décompressé : on retire les en-têtes qui décriraient l'encodage d'origine.
+            headers = [(k, v) for k, v in resp.headers.multi_items()
+                       if k.lower() not in ("content-encoding", "content-length", "transfer-encoding")]
+            return httpx.Response(resp.status_code, headers=headers, content=bytes(body), request=resp.request)
+    raise UnsafeURLError("trop de redirections")
 
 
 def timelimit_for(days: int) -> str:
@@ -102,14 +126,14 @@ async def _robots_allowed(client: httpx.AsyncClient, url: str) -> bool:
     base = f"{parts.scheme}://{parts.netloc}"
     if base not in _robots:
         try:
-            resp = await client.get(base + "/robots.txt", timeout=8)
+            resp = await _safe_get(client, base + "/robots.txt", max_bytes=500_000)
             if resp.status_code == 200:
                 parser = RobotFileParser()
                 parser.parse(resp.text.splitlines())
                 _robots[base] = parser
             else:
                 _robots[base] = None
-        except httpx.HTTPError:
+        except (httpx.HTTPError, UnsafeURLError):
             _robots[base] = None
     parser = _robots[base]
     return True if parser is None else parser.can_fetch(USER_AGENT, url)
@@ -228,6 +252,12 @@ async def read_page(url: str, focus: str = "", ctx: RunContext | None = None,
     max_chars = max_chars or settings.page_max_chars
     if is_blocked(url):
         return {"url": url, "error": "domaine bloqué par les garde-fous"}
+    try:
+        await ensure_public_url(url)
+    except UnsafeURLError as exc:
+        if ctx:
+            ctx.stats["unsafe_urls"] += 1
+        return {"url": url, "error": f"URL refusée : {exc}"}
 
     key = db.url_hash(url)
     cutoff = (datetime.now(timezone.utc) - timedelta(days=settings.page_cache_days)).isoformat(timespec="seconds")
@@ -244,18 +274,20 @@ async def read_page(url: str, focus: str = "", ctx: RunContext | None = None,
     else:
         try:
             async with httpx.AsyncClient(headers={"User-Agent": USER_AGENT, "Accept-Language": "fr,en;q=0.8"},
-                                         follow_redirects=True, timeout=15) as client:
+                                         follow_redirects=False, timeout=15) as client:
                 if not await _robots_allowed(client, url):
                     return {"url": url, "error": "interdit par robots.txt"}
                 await _polite_wait(domain_of(url))
-                resp = await client.get(url)
+                resp = await _safe_get(client, url)
+        except UnsafeURLError as exc:
+            return {"url": url, "error": f"URL refusée : {exc}"}
         except httpx.HTTPError as exc:
             return {"url": url, "error": f"erreur réseau : {exc.__class__.__name__}"}
         if resp.status_code >= 400:
             return {"url": url, "error": f"HTTP {resp.status_code}"}
         if "html" not in resp.headers.get("content-type", "html"):
             return {"url": url, "error": "contenu non HTML"}
-        html = resp.text[:MAX_HTML_BYTES]
+        html = resp.text
         html_chars = len(html)
         title, published, text = await asyncio.to_thread(_extract, html, url)
         structured = await asyncio.to_thread(extract_jobposting, html, url)

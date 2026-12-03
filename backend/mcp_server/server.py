@@ -92,7 +92,8 @@ def get_feedback_summary(watch: str) -> dict:
 async def run_watch(watch: str) -> dict:
     """Déclenche immédiatement l'exécution d'une veille (via l'API Radar)."""
     async with httpx.AsyncClient(timeout=15) as client:
-        resp = await client.post(f"{settings.api_url}/api/watches/{watch}/run")
+        headers = {"X-Radar-Token": settings.api_token} if settings.api_token else {}
+        resp = await client.post(f"{settings.api_url}/api/watches/{watch}/run", headers=headers)
     if resp.status_code >= 400:
         raise ValueError(resp.json().get("detail", resp.text))
     return resp.json()

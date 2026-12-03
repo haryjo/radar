@@ -50,6 +50,8 @@ services:
     build: ./frontend
     environment:
       API_INTERNAL_URL: http://api:8000   # le navigateur passe par /api sur le port 3000
+      RADAR_API_TOKEN: ${RADAR_API_TOKEN:-}
+      RADAR_UI_PASSWORD: ${RADAR_UI_PASSWORD:-}
     ports:
       - "3000:3000"
     depends_on:

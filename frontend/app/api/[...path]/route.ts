@@ -10,14 +10,24 @@ export const runtime = "nodejs";
 
 const BACKEND = (process.env.API_INTERNAL_URL ?? "http://localhost:8000").replace(/\/$/, "");
 const HOP_BY_HOP = new Set(["connection", "keep-alive", "transfer-encoding", "content-encoding", "content-length", "host"]);
+// Jeton partagé avec l'API : ajouté côté serveur, il n'est jamais visible dans le navigateur.
+const API_TOKEN = process.env.RADAR_API_TOKEN ?? "";
+// En-têtes qu'un navigateur ne doit pas pouvoir imposer à l'API.
+const STRIPPED = new Set(["x-radar-token", "cookie", "authorization"]);
 
 async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
   const { path } = await ctx.params;
+  // « .. » ou « . » permettraient de sortir de /api sur le backend (ex. /docs, /openapi.json).
+  if (path.some((segment) => segment === "." || segment === ".." || segment.includes("/") || segment.includes("\\"))) {
+    return Response.json({ detail: "Chemin invalide" }, { status: 400 });
+  }
   const target = `${BACKEND}/api/${path.map(encodeURIComponent).join("/")}${req.nextUrl.search}`;
   const headers = new Headers();
   req.headers.forEach((value, key) => {
-    if (!HOP_BY_HOP.has(key.toLowerCase())) headers.set(key, value);
+    const name = key.toLowerCase();
+    if (!HOP_BY_HOP.has(name) && !STRIPPED.has(name)) headers.set(key, value);
   });
+  if (API_TOKEN) headers.set("X-Radar-Token", API_TOKEN);
   const hasBody = !["GET", "HEAD"].includes(req.method);
   let upstream: Response;
   try {

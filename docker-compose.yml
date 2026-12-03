@@ -50,8 +50,14 @@ services:
     build: ./frontend
     environment:
       API_INTERNAL_URL: http://api:8000   # le navigateur passe par /api sur le port 3000
+      RADAR_API_TOKEN: ${RADAR_API_TOKEN:-}
+      RADAR_UI_PASSWORD: ${RADAR_UI_PASSWORD:-}
     ports:
-      - "3000:3000"
+      # Interface accessible depuis ce PC seulement. Pour l'ouvrir au réseau : RADAR_BIND=0.0.0.0
+      # dans .env, ET définis RADAR_UI_PASSWORD.
+      - "${RADAR_BIND:-127.0.0.1}:3000:3000"
+    security_opt:
+      - no-new-privileges:true
     depends_on:
       api:
         condition: service_healthy

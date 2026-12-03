@@ -1,6 +1,7 @@
 """API FastAPI de Radar : veilles, exécutions (SSE), offres, statistiques, assistant."""
 import asyncio
 import csv
+import hmac
 import io
 import json
 import os
@@ -56,8 +57,31 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Radar Veille API", version="1.0.0", lifespan=lifespan)
-app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in settings.cors_origins.split(",")],
-                   allow_methods=["*"], allow_headers=["*"])
+app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in settings.cors_origins.split(",") if o.strip()],
+                   allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+                   allow_headers=["Content-Type", "X-Radar-Token"])
+
+PUBLIC_PATHS = {"/api/health"}
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Cache-Control": "no-store",
+}
+
+
+@app.middleware("http")
+async def security(request: Request, call_next):
+    """Jeton d'API (si RADAR_API_TOKEN est défini) et en-têtes de sécurité sur toutes les réponses."""
+    if settings.api_token and request.method != "OPTIONS" and request.url.path not in PUBLIC_PATHS:
+        sent = request.headers.get("x-radar-token", "")
+        if not hmac.compare_digest(sent.encode(), settings.api_token.encode()):
+            return Response('{"detail":"Jeton d\'API manquant ou invalide"}', status_code=401,
+                            media_type="application/json", headers=SECURITY_HEADERS)
+    response = await call_next(request)
+    for key, value in SECURITY_HEADERS.items():
+        response.headers.setdefault(key, value)
+    return response
 
 
 class WatchBody(BaseModel):

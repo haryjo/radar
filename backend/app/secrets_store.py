@@ -10,6 +10,7 @@ Sécurité :
 import json
 import logging
 import os
+import re
 import threading
 
 from cryptography.fernet import Fernet, InvalidToken
@@ -118,3 +119,20 @@ def describe() -> list[dict]:
                     "hint": f"…{value[-4:]}" if len(value) >= 12 else ("défini" if value else None),
                     "env": attr.upper()})
     return out
+
+
+# Formes usuelles de clés API (OpenAI, Groq, Anthropic, Google, OpenRouter, Apify, Telegram…)
+_KEY_PATTERNS = re.compile(
+    r"\b(?:sk-[A-Za-z0-9_\-]{16,}|gsk_[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_\-]{20,}|apify_api_[A-Za-z0-9]{16,}"
+    r"|\d{6,12}:[A-Za-z0-9_\-]{30,})\b")
+
+
+def redact(text: str) -> str:
+    """Masque toute clé connue ou ressemblant à une clé dans un message (erreurs, journaux)."""
+    if not text:
+        return text
+    for name in SECRETS:
+        value = get(name)
+        if len(value) >= 8:
+            text = text.replace(value, "***")
+    return _KEY_PATTERNS.sub("***", text)

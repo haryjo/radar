@@ -297,19 +297,25 @@ def list_offers(watch: str | None = None, status: str | None = None, min_score: 
 
 
 class SaveOfferBody(BaseModel):
-    url: str = Field(max_length=2000)
+    url: str = Field(max_length=2000, pattern=r"^https?://")
     title: str = Field(min_length=1, max_length=300)
-    company: str = ""
-    location: str = ""
-    contract: str = ""
-    remote: str = ""
-    salary: str = ""
-    skills: list[str] = Field(default_factory=list)
-    summary: str = ""
-    score: int = 0
-    reasons: list[str] = Field(default_factory=list)
-    source: str = "assistant"
-    query: str = ""
+    company: str = Field("", max_length=200)
+    location: str = Field("", max_length=200)
+    contract: str = Field("", max_length=100)
+    remote: str = Field("", max_length=100)
+    salary: str = Field("", max_length=100)
+    skills: list[str] = Field(default_factory=list, max_length=20)
+    summary: str = Field("", max_length=2000)
+    score: int = Field(0, ge=0, le=100)
+    reasons: list[str] = Field(default_factory=list, max_length=10)
+    source: str = Field("assistant", max_length=20)
+    query: str = Field("", max_length=300)
+
+
+def _csv_cell(value) -> str:
+    """Neutralise l'injection de formules : une cellule qui commence par = + - @ ne sera pas exécutée par Excel."""
+    text = str(value if value is not None else "")
+    return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
 
 
 @app.post("/api/offers", status_code=201)
@@ -332,10 +338,10 @@ def export_offers(watch: str | None = None, status: str | None = None, min_score
     writer.writerow(["Score", "Poste", "Entreprise", "Lieu", "Contrat", "Télétravail", "Salaire", "Compétences",
                      "Statut", "Retenue", "Veille", "Source", "Requête", "Trouvée le", "Lien", "Résumé"])
     for o in offers:
-        writer.writerow([o["score"], o["title"], o["company"], o["location"], o["contract"], o["remote"], o["salary"],
-                         ", ".join(o["skills"]), o["status"], "oui" if o["kept"] else "proche", o["watch"],
-                         o.get("source") or "", o.get("query") or "", (o["found_at"] or "")[:10], o["url"],
-                         (o["summary"] or "").replace("\n", " ")])
+        writer.writerow([o["score"]] + [_csv_cell(v) for v in (
+            o["title"], o["company"], o["location"], o["contract"], o["remote"], o["salary"], ", ".join(o["skills"]),
+            o["status"], "oui" if o["kept"] else "proche", o["watch"], o.get("source") or "", o.get("query") or "",
+            (o["found_at"] or "")[:10], o["url"], (o["summary"] or "").replace("\n", " "))])
     filename = f"radar-offres-{datetime.now():%Y-%m-%d}.csv"
     return Response("\ufeff" + buffer.getvalue(), media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": f'attachment; filename="{filename}"'})
@@ -584,6 +590,7 @@ async def chat(body: ChatBody):
             else:
                 error = llm.classify(exc)
                 message = f"{llm.KIND_LABELS.get(error.kind, 'Erreur')} : {error}"
+            message = secrets_store.redact(message)
             yield {"data": json.dumps({"type": "error", "message": message[:400]}, ensure_ascii=False)}
         yield {"data": json.dumps({"type": "done"})}
 

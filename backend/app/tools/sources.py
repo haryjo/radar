@@ -56,7 +56,7 @@ def normalize(item: dict, source: str) -> dict | None:
     """Champs communs, quel que soit le format de la source."""
     url = _first(item, "url", "applicationLink", "apply_url", "jobUrl", "link", "applyUrl", "externalApplyLink")
     title = _first(item, "jobTitle", "title", "position", "positionName", "name")
-    if not url or not title or not str(url).startswith("http"):
+    if not url or not title or not str(url).startswith(("http://", "https://")):
         return None
     tags = _first(item, "tags", "categories", "skills", "jobIndustry") or []
     if isinstance(tags, str):
@@ -139,7 +139,8 @@ async def apify(client: httpx.AsyncClient, query: str, limit: int, actor: str | 
     if not payload:
         payload = {"query": query, "maxItems": limit}
     resp = await client.post(f"https://api.apify.com/v2/acts/{actor.replace('/', '~')}/run-sync-get-dataset-items",
-                             params={"token": token, "limit": limit, "clean": "true"},
+                             params={"limit": limit, "clean": "true"},
+                             headers={"Authorization": f"Bearer {token}"},  # jamais dans l'URL (journaux)
                              json=payload, timeout=310)
     resp.raise_for_status()
     items = resp.json()

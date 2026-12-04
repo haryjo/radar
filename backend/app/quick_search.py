@@ -68,7 +68,7 @@ async def quick_search(query: str, location: str = "", sources: list[str] | None
     for batch in batches:
         for item in batch:
             url = item.get("url") or ""
-            if url.startswith("http") and not is_blocked(url):
+            if url.startswith(("http://", "https://")) and not is_blocked(url):
                 merged.setdefault(normalize_url(url), item)
     candidates = list(merged.values())[:30]
 

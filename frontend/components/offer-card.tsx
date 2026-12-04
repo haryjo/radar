@@ -6,6 +6,7 @@ import { useState } from "react";
 import { api, type Offer, type OfferStatus } from "@/lib/api";
 import { hostname, hueOf, initials, relativeTime } from "@/lib/format";
 import { Badge, Card, Chip, ScoreRing } from "./ui";
+import { safeUrl } from "@/lib/safe-url";
 
 /** Statuts de suivi : ils ne contactent personne et ne postulent jamais à ta place.
  *  Ils organisent ton suivi et apprennent tes goûts à l'agent (mémoire long terme). */
@@ -62,7 +63,7 @@ export function OfferCard({ offer, onChange, watchName }: { offer: Offer; onChan
         <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-4">
             <div className="min-w-0">
-              <a href={offer.url} target="_blank" rel="noreferrer" className="inline-flex max-w-full items-center gap-1 font-medium leading-snug hover:text-accent">
+              <a href={safeUrl(offer.url)} target="_blank" rel="noopener noreferrer" className="inline-flex max-w-full items-center gap-1 font-medium leading-snug hover:text-accent">
                 <span className="truncate">{offer.title}</span>
                 <ArrowUpRight className="size-3.5 shrink-0 text-muted opacity-0 transition-opacity group-hover:opacity-100" />
               </a>
@@ -106,9 +107,9 @@ export function OfferCard({ offer, onChange, watchName }: { offer: Offer; onChan
             <div className="flex items-center gap-1">
               {!offer.kept && offer.status === "new" && <Badge tone="amber">Proche</Badge>}
               <a
-                href={offer.contact?.startsWith("http") ? offer.contact : offer.url}
+                href={safeUrl(offer.contact) ?? safeUrl(offer.url)}
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
                 className="inline-flex h-7 items-center gap-1 rounded-md bg-accent-soft px-2 text-[12px] font-medium text-accent hover:opacity-85"
                 title="Ouvre l'annonce d'origine pour postuler"
               >

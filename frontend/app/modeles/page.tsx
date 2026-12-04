@@ -11,6 +11,7 @@ import { Badge, Button, Card, CardTitle, ErrorNote, PageHeader, Skeleton } from 
 import { KeyField } from "@/components/key-field";
 import { api, type SecretInfo, type LLMOverview, type LLMSettings, type LLMStats, type ProviderInfo, type RoutingMode } from "@/lib/api";
 import { compact, hueOf, initials } from "@/lib/format";
+import { safeUrl } from "@/lib/safe-url";
 
 const MODES: { value: RoutingMode; title: string; icon: typeof Pin; text: string }[] = [
   { value: "fixe", title: "Fixe", icon: Pin, text: "Toujours le premier fournisseur actif. Prévisible, sans bascule." },
@@ -378,7 +379,7 @@ export default function ModelsPage() {
                 <p className="text-sm font-medium">{item.title}</p>
                 <p className="text-[12px] text-muted">
                   {item.text}{" "}
-                  {item.url && <a href={item.url} target="_blank" rel="noreferrer" className="text-accent hover:underline">Ouvrir</a>}
+                  {safeUrl(item.url) && <a href={safeUrl(item.url)} target="_blank" rel="noopener noreferrer" className="text-accent hover:underline">Ouvrir</a>}
                 </p>
               </div>
               {secret && (

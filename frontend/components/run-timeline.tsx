@@ -7,6 +7,7 @@ import { streamSSE, type RunEvent, type RunStats } from "@/lib/api";
 import { compact } from "@/lib/format";
 import { CompareBar, Donut, Funnel } from "./charts";
 import { RadarIllustration } from "./illustrations";
+import { safeUrl } from "@/lib/safe-url";
 
 const KINDS: Record<string, { icon: typeof Check; ring: string }> = {
   start: { icon: Flag, ring: "bg-accent-soft text-accent" },
@@ -135,7 +136,7 @@ export function LiveOffers({ offers }: { offers: LiveOffer[] }) {
             {offer.score}
           </span>
           <div className="min-w-0 flex-1">
-            <a href={offer.url} target="_blank" rel="noreferrer" className="block truncate text-sm font-medium hover:text-accent">{offer.title}</a>
+            <a href={safeUrl(offer.url)} target="_blank" rel="noopener noreferrer" className="block truncate text-sm font-medium hover:text-accent">{offer.title}</a>
             <p className="truncate text-[12px] text-muted">{[offer.company, offer.location].filter(Boolean).join(" · ")}</p>
           </div>
           {offer.source && offer.source !== "web" && <span className="shrink-0 rounded-md bg-raised px-1.5 py-0.5 text-[10px] text-muted">{offer.source}</span>}

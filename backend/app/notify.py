@@ -23,7 +23,7 @@ async def send_telegram(text_html: str) -> bool:
                                                 "parse_mode": "HTML", "disable_web_page_preview": True})
         return resp.status_code == 200
     except httpx.HTTPError as exc:
-        log.warning("Telegram indisponible : %s", exc)
+        log.warning("Telegram indisponible : %s", secrets_store.redact(str(exc)))
         return False
 
 

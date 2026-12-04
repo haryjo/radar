@@ -590,6 +590,7 @@ async def chat(body: ChatBody):
             else:
                 error = llm.classify(exc)
                 message = f"{llm.KIND_LABELS.get(error.kind, 'Erreur')} : {error}"
+            message = secrets_store.redact(message)
             yield {"data": json.dumps({"type": "error", "message": message[:400]}, ensure_ascii=False)}
         yield {"data": json.dumps({"type": "done"})}
 

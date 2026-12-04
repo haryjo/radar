@@ -25,7 +25,7 @@ from typing import Any, TypeVar
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from pydantic import BaseModel, ValidationError
 
-from . import db
+from . import db, secrets_store
 from .config import settings
 from .context import BudgetExceeded, RunContext
 from .providers import PROVIDERS, TASK_TIER, LLMSettings, Tier, load_llm_settings
@@ -85,7 +85,7 @@ def classify(exc: Exception) -> LLMCallError:
     text = f"{exc.__class__.__name__}: {exc}"
     lowered = text.lower()
     status = _status_of(exc)
-    short = re.sub(r"\s+", " ", str(exc))[:240]
+    short = secrets_store.redact(re.sub(r"\s+", " ", str(exc)))[:240]
     if isinstance(exc, (asyncio.TimeoutError, TimeoutError)) or "timeout" in lowered or "timed out" in lowered:
         return LLMCallError("timeout", "délai dépassé")
     if status == 429 or "rate limit" in lowered or "rate_limit" in lowered or "quota" in lowered \
@@ -162,7 +162,7 @@ def record_call(target: Target, task: str, ok: bool, latency_ms: int, message: A
                          " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                          (db.now_iso(), target.provider, target.model, task, int(ok), latency_ms,
                           int(usage.get("input_tokens", 0)), int(usage.get("output_tokens", 0)),
-                          (error or "")[:300] or None))
+                          secrets_store.redact(error or "")[:300] or None))
     except Exception as exc:  # noqa: BLE001
         log.warning("Statistique LLM non enregistrée : %s", exc)
     _perf_cache.clear()

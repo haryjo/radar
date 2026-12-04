@@ -139,7 +139,8 @@ async def apify(client: httpx.AsyncClient, query: str, limit: int, actor: str | 
     if not payload:
         payload = {"query": query, "maxItems": limit}
     resp = await client.post(f"https://api.apify.com/v2/acts/{actor.replace('/', '~')}/run-sync-get-dataset-items",
-                             params={"token": token, "limit": limit, "clean": "true"},
+                             params={"limit": limit, "clean": "true"},
+                             headers={"Authorization": f"Bearer {token}"},  # jamais dans l'URL (journaux)
                              json=payload, timeout=310)
     resp.raise_for_status()
     items = resp.json()

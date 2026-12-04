@@ -297,19 +297,25 @@ def list_offers(watch: str | None = None, status: str | None = None, min_score: 
 
 
 class SaveOfferBody(BaseModel):
-    url: str = Field(max_length=2000)
+    url: str = Field(max_length=2000, pattern=r"^https?://")
     title: str = Field(min_length=1, max_length=300)
-    company: str = ""
-    location: str = ""
-    contract: str = ""
-    remote: str = ""
-    salary: str = ""
-    skills: list[str] = Field(default_factory=list)
-    summary: str = ""
-    score: int = 0
-    reasons: list[str] = Field(default_factory=list)
-    source: str = "assistant"
-    query: str = ""
+    company: str = Field("", max_length=200)
+    location: str = Field("", max_length=200)
+    contract: str = Field("", max_length=100)
+    remote: str = Field("", max_length=100)
+    salary: str = Field("", max_length=100)
+    skills: list[str] = Field(default_factory=list, max_length=20)
+    summary: str = Field("", max_length=2000)
+    score: int = Field(0, ge=0, le=100)
+    reasons: list[str] = Field(default_factory=list, max_length=10)
+    source: str = Field("assistant", max_length=20)
+    query: str = Field("", max_length=300)
+
+
+def _csv_cell(value) -> str:
+    """Neutralise l'injection de formules : une cellule qui commence par = + - @ ne sera pas exécutée par Excel."""
+    text = str(value if value is not None else "")
+    return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
 
 
 @app.post("/api/offers", status_code=201)

@@ -56,7 +56,7 @@ def normalize(item: dict, source: str) -> dict | None:
     """Champs communs, quel que soit le format de la source."""
     url = _first(item, "url", "applicationLink", "apply_url", "jobUrl", "link", "applyUrl", "externalApplyLink")
     title = _first(item, "jobTitle", "title", "position", "positionName", "name")
-    if not url or not title or not str(url).startswith("http"):
+    if not url or not title or not str(url).startswith(("http://", "https://")):
         return None
     tags = _first(item, "tags", "categories", "skills", "jobIndustry") or []
     if isinstance(tags, str):

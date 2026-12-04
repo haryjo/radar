@@ -8,6 +8,7 @@ import { Markdown } from "@/components/markdown";
 import { PageHeader } from "@/components/ui";
 import { api, streamSSE, type ExpressOffer, type SearchLogEntry } from "@/lib/api";
 import { useToast } from "@/components/toast";
+import { safeUrl } from "@/lib/safe-url";
 
 interface Message {
   role: "user" | "assistant";
@@ -191,7 +192,7 @@ function ExpressResults({ offers, sources, total, duration }: { offers: ExpressO
             </div>
             {o.reason && <p className="mt-2 line-clamp-2 text-[12px] text-ink/75">{o.reason}</p>}
             <div className="mt-auto flex gap-1.5 pt-2.5">
-              <a href={o.url} target="_blank" rel="noreferrer" className="inline-flex h-7 items-center gap-1 rounded-md bg-accent-soft px-2 text-[12px] font-medium text-accent">
+              <a href={safeUrl(o.url)} target="_blank" rel="noopener noreferrer" className="inline-flex h-7 items-center gap-1 rounded-md bg-accent-soft px-2 text-[12px] font-medium text-accent">
                 <ArrowUpRight className="size-3.5" />Ouvrir
               </a>
               <button onClick={() => save(o)} disabled={saved[o.url]} className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12px] text-muted hover:bg-ink/5 hover:text-ink disabled:text-success">

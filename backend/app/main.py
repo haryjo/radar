@@ -338,10 +338,10 @@ def export_offers(watch: str | None = None, status: str | None = None, min_score
     writer.writerow(["Score", "Poste", "Entreprise", "Lieu", "Contrat", "Télétravail", "Salaire", "Compétences",
                      "Statut", "Retenue", "Veille", "Source", "Requête", "Trouvée le", "Lien", "Résumé"])
     for o in offers:
-        writer.writerow([o["score"], o["title"], o["company"], o["location"], o["contract"], o["remote"], o["salary"],
-                         ", ".join(o["skills"]), o["status"], "oui" if o["kept"] else "proche", o["watch"],
-                         o.get("source") or "", o.get("query") or "", (o["found_at"] or "")[:10], o["url"],
-                         (o["summary"] or "").replace("\n", " ")])
+        writer.writerow([o["score"]] + [_csv_cell(v) for v in (
+            o["title"], o["company"], o["location"], o["contract"], o["remote"], o["salary"], ", ".join(o["skills"]),
+            o["status"], "oui" if o["kept"] else "proche", o["watch"], o.get("source") or "", o.get("query") or "",
+            (o["found_at"] or "")[:10], o["url"], (o["summary"] or "").replace("\n", " "))])
     filename = f"radar-offres-{datetime.now():%Y-%m-%d}.csv"
     return Response("\ufeff" + buffer.getvalue(), media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": f'attachment; filename="{filename}"'})

@@ -50,7 +50,8 @@ class WatchConfig(BaseModel):
     langue: str = "fr"
     connecteurs: list[Literal["web", "jobicy", "arbeitnow", "remoteok", "himalayas", "apify"]] = Field(
         default_factory=lambda: ["web"], min_length=1, description="Sources de recherche utilisées")
-    apify_actor: str | None = Field(None, max_length=120, description="Actor Apify, ex. misceres/indeed-scraper")
+    apify_actor: str | None = Field(None, max_length=120, pattern=r"^[A-Za-z0-9_.-]+[/~][A-Za-z0-9_.-]+$",
+                                     description="Actor Apify, ex. misceres/indeed-scraper")
     apify_input: dict | None = Field(None, description="Entrée de l'Actor ; {requete} est remplacé par la requête")
 
     @field_validator("connecteurs")

@@ -15,6 +15,8 @@ x-backend: &backend
     - radar-data:/data            # SQLite, index du profil, rapports, checkpoints
     - radar-models:/models        # modèles d'embeddings et de reranking (téléchargés une fois)
   restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
 
 services:
   api:
@@ -22,7 +24,7 @@ services:
     build: ./backend              # seule l'API construit l'image ; le serveur MCP la réutilise
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000
     ports:
-      - "8000:8000"               # documentation Swagger : http://localhost:8000/docs
+      - "127.0.0.1:8000:8000"     # Swagger : http://localhost:8000/docs (accessible depuis ce PC seulement)
     depends_on:
       mcp:
         condition: service_healthy
@@ -38,7 +40,7 @@ services:
     pull_policy: never            # image locale construite par le service api
     command: python -m mcp_server.server
     ports:
-      - "8001:8001"               # pour brancher Claude Desktop ou MCP Inspector
+      - "127.0.0.1:8001:8001"     # Claude Desktop ou MCP Inspector, depuis ce PC seulement
     healthcheck:
       test: ["CMD", "python", "-c", "import socket; socket.create_connection(('localhost', 8001), 2)"]
       interval: 10s
@@ -70,7 +72,7 @@ services:
     volumes:
       - ollama-models:/root/.ollama
     ports:
-      - "11434:11434"
+      - "127.0.0.1:11434:11434"
     restart: unless-stopped
 
 volumes:

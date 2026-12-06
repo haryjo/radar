@@ -11,7 +11,7 @@ from mcp.server.fastmcp import FastMCP
 
 from app import db, repo
 from app.config import settings
-from app.watches import load_watch, load_watches, read_instructions
+from app.watches import check_slug, load_watch, load_watches, read_instructions
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 # Le SDK journalise en ERROR la simple fermeture d'une session par le client (ClosedResourceError) :
@@ -91,6 +91,7 @@ def get_feedback_summary(watch: str) -> dict:
 @mcp.tool()
 async def run_watch(watch: str) -> dict:
     """Déclenche immédiatement l'exécution d'une veille (via l'API Radar)."""
+    check_slug(watch)  # l'identifiant entre dans une URL : aucun « ../ » possible
     async with httpx.AsyncClient(timeout=15) as client:
         headers = {"X-Radar-Token": settings.api_token} if settings.api_token else {}
         resp = await client.post(f"{settings.api_url}/api/watches/{watch}/run", headers=headers)

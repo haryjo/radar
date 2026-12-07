@@ -1,332 +1,332 @@
-# Radar : agent de veille d'offres piloté par fichiers Markdown
+<div align="center">
 
-Radar surveille automatiquement les offres d'emploi, de stage et de missions freelance.
-Chaque veille est un fichier `.md` : l'en-tête YAML contient les paramètres (planning, score minimum,
-exclusions), le corps contient les instructions en langage naturel. L'agent planifie ses recherches,
-lit les pages, extrait et note les offres, puis ne livre **que les nouvelles offres pertinentes**.
+<img src="frontend/app/icon.svg" width="72" alt="Radar logo" />
 
-Stack gratuite par défaut : Python, LangGraph, LangChain, MCP (FastMCP), LLM au choix (Groq, Gemini, Mistral,
-OpenRouter, Ollama, ou OpenAI et Claude en payant), DuckDuckGo,
-trafilatura, fastembed, FlashRank, SQLite, Next.js 16, Tailwind 4.
+# Radar
+
+**An AI agent that watches job boards for you, driven by plain Markdown files.**
+
+Write what you are looking for in a `.md` file, set a schedule, and Radar searches, reads, extracts
+and scores new job offers against your CV. Only the new, relevant ones reach you.
+
+[![CI](https://github.com/haryjo/radar/actions/workflows/ci.yml/badge.svg)](https://github.com/haryjo/radar/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
+![LangGraph](https://img.shields.io/badge/LangGraph-agent-1C3C3C)
+![MCP](https://img.shields.io/badge/MCP-custom%20server-8A2BE2)
+![Next.js](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs)
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+
+**English** · [Français](README.fr.md)
+
+<img src="docs/screenshots/offres-light.png" alt="Radar dashboard" width="900" />
+
+</div>
 
 ---
 
-## Aperçu
+## Contents
 
-![Tableau de bord des offres](docs/screenshots/offres-light.png)
+- [Features](#features)
+- [Screenshots](#screenshots)
+- [Quick start](#quick-start)
+- [Writing a watch](#writing-a-watch)
+- [How it works](#how-it-works)
+- [LLM providers and routing](#llm-providers-and-routing)
+- [MCP server](#mcp-server)
+- [Security](#security)
+- [Performance and cost](#performance-and-cost)
+- [Tests](#tests)
+- [Project structure](#project-structure)
+- [Demo scenario](#demo-scenario-5-min)
+- [License](#license)
 
-| Mode sombre | Détail d'une veille |
+## Features
+
+- **Markdown-driven watches.** Each watch is a `.md` file: a YAML header for settings (cron schedule,
+  minimum score, keywords, exclusions, sources) and a body with instructions in natural language.
+  Edit the file and the watch is revalidated and rescheduled within a second.
+- **Autonomous agent (LangGraph).** Plans its own queries, searches, triages results before reading,
+  extracts structured offers, scores them against your profile and reformulates when results are thin.
+- **Fast, free sources.** DuckDuckGo plus public job APIs (Jobicy, Arbeitnow, RemoteOK, Himalayas),
+  optional Apify actors, and JSON-LD `JobPosting` parsing that needs no LLM call at all.
+- **Custom MCP server.** Nine tools, two resources and a prompt over streamable HTTP, used by the
+  agent and pluggable into Claude Desktop.
+- **Seven LLM providers.** Groq, Gemini, Mistral, OpenRouter, Ollama (free options), OpenAI and Claude.
+  Fixed, smart or performance-based routing with automatic failover.
+- **Profile RAG.** Your CV is indexed (multilingual embeddings + BM25 + reranking) to justify each score.
+- **Live tracking.** Server-sent events show every step, query and scored offer as it happens.
+- **Assistant.** A chat agent with read-only tools that can also run a one-off search across all sources.
+- **Application tracking.** Kept, near-miss, interested, applied and interview views, plus CSV export.
+- **Guardrails and security.** Prompt-injection filtering, SSRF protection, PII redaction, encrypted
+  API keys, optional API token and UI password.
+
+## Screenshots
+
+| Dark mode | A watch and its offers |
 |---|---|
-| ![Offres en mode sombre](docs/screenshots/offres-dark.png) | ![Offres trouvées par une veille](docs/screenshots/veille-detail.png) |
-| **Exécution suivie en direct** | **Recherche express dans l'assistant** |
-| ![Journal et entonnoir d'une exécution](docs/screenshots/execution-light.png) | ![Recherche express par le chat](docs/screenshots/assistant.png) |
-| **Veilles Markdown** | **Choix des modèles et routage** |
-| ![Liste des veilles](docs/screenshots/veilles.png) | ![Page Modèles](docs/screenshots/modeles.png) |
+| ![Dark mode](docs/screenshots/offres-dark.png) | ![Watch detail](docs/screenshots/veille-detail.png) |
+| **Live run tracking** | **One-off search in the assistant** |
+| ![Run](docs/screenshots/execution-light.png) | ![Assistant](docs/screenshots/assistant.png) |
+| **Markdown watches** | **Models and routing** |
+| ![Watches](docs/screenshots/veilles.png) | ![Models](docs/screenshots/modeles.png) |
 
-Les captures ont été prises avec des données de démonstration.
+<sub>Screenshots use demo data.</sub>
 
----
+## Quick start
 
-## Démarrage rapide
+Requirements: Docker with Compose v2, and one free LLM key (Groq or Gemini) or a local Ollama.
 
 ```bash
-cp .env.example .env          # puis colle au moins une clé : GROQ_API_KEY ou GEMINI_API_KEY (gratuites)
+git clone https://github.com/haryjo/radar.git && cd radar
+cp .env.example .env        # add GROQ_API_KEY or GEMINI_API_KEY (or enter keys later in the UI)
 docker compose up -d --build
 ```
 
 | Service | URL |
 |---|---|
-| Interface (et API via /api) | http://localhost:3000 |
-| API (docs Swagger) | http://localhost:8000/docs |
-| Serveur MCP | http://localhost:8001/mcp |
+| Web app (and API through `/api`) | http://localhost:3000 |
+| API docs (Swagger) | http://localhost:8000/docs |
+| MCP server | http://localhost:8001/mcp |
 
-**Sans aucune clé, en local avec Ollama :**
+All ports listen on `127.0.0.1` only. The first start downloads the embedding and reranking
+models (about 400 MB) into the `radar-models` volume.
+
+**Fully local, no API key:**
 
 ```bash
-# dans .env : LLM_PROVIDER=ollama (ou active Ollama dans la page Modèles)
 docker compose --profile local-llm up -d --build
 docker compose exec ollama ollama pull qwen2.5:3b
 docker compose exec ollama ollama pull qwen2.5:7b
 ```
 
-### Connexion lente ou instable
+Then enable Ollama in the **Models** page.
 
-Les Dockerfiles gardent un cache des paquets pip et npm entre deux builds, et réessaient
-automatiquement en cas de coupure. Si un build échoue sur une erreur réseau, relance simplement :
-les paquets déjà téléchargés sont réutilisés. Pour éviter de saturer la connexion, construis
-les images une par une :
+**Slow or unstable connection:** the Dockerfiles keep a pip and npm cache and retry on network errors.
+Just run the build again, or build images one at a time (`docker compose build api`, then `web`).
 
-```bash
-docker compose build api
-docker compose build web
-docker compose up -d
-```
+## Writing a watch
 
-Au premier lancement, les modèles d'embeddings et de reranking (environ 400 Mo) sont téléchargés
-une seule fois dans le volume `radar-models`.
+`config/veilles/stage-ia-madagascar.md`:
 
+```markdown
+---
+nom: Stage IA Madagascar
+planning: "0 8 * * 1-5"          # weekdays at 08:00 (at least 6 h between runs)
+score_minimum: 65
+mots_cles: [stage développeur IA, stage python Antananarivo]
+localisation: Antananarivo ou télétravail
+fraicheur_jours: 7
+connecteurs: [web, jobicy, himalayas]
+exclure: [stage non rémunéré]
+notification: app
 ---
 
-## Sources de recherche (rapides)
+# Goal
+Find final-year internships or first jobs in AI, automation or web development.
 
-Chaque veille choisit ses sources (champ `connecteurs`, ou cases à cocher dans le formulaire) :
-
-| Source | Type | Clé | Vitesse |
-|---|---|---|---|
-| `web` | DuckDuckGo + lecture des pages | aucune | lent, mais couvre tout (dont Madagascar) |
-| `jobicy` | API publique, télétravail | aucune | rapide |
-| `arbeitnow` | API publique, Europe et télétravail | aucune | rapide |
-| `remoteok` | API publique, tech en télétravail | aucune | rapide |
-| `himalayas` | API publique, télétravail | aucune | rapide |
-| `apify` | n'importe quel Actor Apify | `APIFY_TOKEN` | moyen |
-
-Les API renvoient des offres déjà structurées : ni lecture de page ni extraction par le LLM.
-Pour les pages web, l'agent lit d'abord les données **JSON-LD `JobPosting`** que publient la plupart des
-sites d'emploi (offre complète, sans LLM). Les pages rendues en JavaScript passent par **Jina Reader**
-(gratuit, désactivable avec `READER_FALLBACK=aucun`). Les lectures se font en parallèle (`READ_CONCURRENCY`).
-
-**Apify** : renseigne `APIFY_TOKEN`, coche Apify dans la veille, puis indique l'Actor (ex. `auteur/nom-actor`)
-et, si besoin, son entrée JSON où `{requete}` est remplacé par chaque requête.
-
-## Offres retenues, proches et suivi
-
-- **Retenues** : score supérieur ou égal au score minimum de la veille.
-- **Proches** : jusqu'à 20 points sous ce seuil. Elles sont enregistrées aussi, pour ne rien rater.
-- Chaque offre indique sa **source** (web, fiche JSON-LD, Jobicy...) et la **requête** qui l'a trouvée ;
-  la page d'une exécution détaille chaque recherche (résultats, durée, erreur).
-- **Radar ne postule jamais à ta place.** « Ouvrir l'offre » mène à l'annonce ; « Intéressé »,
-  « J'ai postulé », « Entretien » et « Ignorer » servent à ton suivi (onglet Candidatures) et apprennent
-  tes goûts à l'agent.
-- Chaque veille a ses onglets **Offres**, **Exécutions** et **Réglages**.
-
-## Recherche express dans l'assistant
-
-Sans créer de veille : « Cherche des offres de développeur Python à Antananarivo ». L'agent interroge
-toutes les sources en parallèle, note les offres en un seul appel groupé et les affiche en cartes ; le
-bouton « Garder » les ajoute à tes offres.
-
-## Suivi en direct
-
-Pendant une exécution, l'interface affiche la frise des étapes (Préparation, Recherche, Tri, Lecture,
-Extraction, Notation, Enregistrement), l'avancement de l'étape en cours et chaque offre dès qu'elle est
-notée. Les cartes de veille et le tableau de bord montrent aussi la progression. On peut quitter la page :
-la veille continue en arrière-plan.
-
-## Modèles et routage
-
-La page **Modèles** de l'interface permet de choisir les fournisseurs actifs, leur ordre de priorité
-(le premier est principal, les suivants servent de secours) et le modèle de chaque niveau :
-
-- **Rapide** : planification des requêtes, tri, extraction ;
-- **Puissant** : notation, synthèse, assistant.
-
-| Fournisseur | Clé (.env) | Offre gratuite |
-|---|---|---|
-| Groq | `GROQ_API_KEY` | oui |
-| Google Gemini | `GEMINI_API_KEY` | oui |
-| Mistral AI | `MISTRAL_API_KEY` | oui (Experiment) |
-| OpenRouter | `OPENROUTER_API_KEY` | modèles `:free` |
-| OpenAI (ChatGPT) | `OPENAI_API_KEY` | non |
-| Anthropic (Claude) | `ANTHROPIC_API_KEY` | non |
-| Ollama | aucune (local) | oui |
-
-Les clés se saisissent **dans l'app** (page Modèles) ou dans `.env`. Une clé saisie dans l'app est
-chiffrée sur le serveur (Fernet, clé `RADAR_SECRET_KEY` ou fichier généré dans le volume de données),
-prioritaire sur `.env`, et n'est **jamais renvoyée au navigateur** : l'interface n'affiche que sa
-provenance et ses 4 derniers caractères. Radar est prévu pour un usage local : n'expose pas le port 3000
-sur Internet sans authentification devant. Les identifiants de modèles
-changent souvent : bouton **Charger la liste des modèles** pour voir ceux disponibles, puis **Tester**.
-
-**Trois modes de routage** (`backend/app/llm.py`) :
-
-| Mode | Comportement |
-|---|---|
-| Fixe | toujours le premier fournisseur actif, sans bascule |
-| Intelligent | rapide ou puissant selon la tâche ; entrée longue = montée en gamme ; bascule automatique en cas d'erreur |
-| Performance | classe les modèles selon leurs résultats réels (réponses valides, latence), avec un peu d'exploration |
-
-**Fiabilité des appels LLM** :
-- sortie JSON demandée dans le prompt (et mode JSON natif si disponible), validée par Pydantic,
-  avec une tentative de réparation automatique ;
-- erreurs classées : quota (attente puis nouvel essai), clé refusée, modèle retiré, délai, serveur ;
-- disjoncteur : un modèle en échec est mis en pause quelques minutes et le suivant prend le relais ;
-- chaque appel est mesuré (réussite, latence, tokens) et visible dans la page Modèles.
-
----
-
-## Architecture
-
-```
-                         ┌──────────────────────────────┐
-  config/*.md ──watchdog─▶  API FastAPI (:8000)          │
-  (veilles, instructions,│  ├─ APScheduler (cron/veille) │
-   profil)               │  ├─ Graphe LangGraph de veille│──▶ DuckDuckGo, pages web
-                         │  ├─ Agent conversationnel     │──▶ Groq / Ollama
-  Next.js (:3000) ─/api──▶  └─ RAG profil (Chroma+BM25)  │
-                         └──────────────┬───────────────┘
-                                        │ MCP (streamable HTTP)
-                         ┌──────────────▼───────────────┐
-  Claude Desktop ───────▶│  Serveur MCP maison (:8001)   │──▶ SQLite (offres, URLs vues, runs)
-  MCP Inspector          │  tools · resources · prompts  │
-                         └──────────────────────────────┘
+# Instructions
+- Raise the score when the offer mentions AI agents, chatbots or automation.
+- Ignore recruitment agencies that do not name the company.
 ```
 
-Le navigateur ne parle qu'au port 3000 : un proxy interne (`frontend/app/api/[...path]/route.ts`)
-relaie `/api/*` vers l'API, flux SSE compris. Aucune adresse n'est figée au build et il n'y a pas de CORS.
-
-### Les 4 outils de l'agent
-
-| Outil | Rôle | Fichier |
+| Field | Example | Rule |
 |---|---|---|
-| `search_web` | Recherche DuckDuckGo avec cache exact et sémantique | `backend/app/tools/web.py` |
-| `read_page` | Lecture trafilatura, robots.txt, compression par similarité | `backend/app/tools/web.py` |
-| Serveur MCP `radar-veille` | Offres, URLs vues, mémoire, déclenchement | `backend/mcp_server/server.py` |
-| `search_profile` | RAG hybride sur `config/profil/*.md` | `backend/app/tools/profile_rag.py` |
+| `nom` | `Stage IA Madagascar` | required |
+| `planning` | `"0 8 * * 1-5"` | 5-field cron, minimum 6 h between runs |
+| `score_minimum` | `65` | 0 to 100; offers up to 20 points below are kept as "near" |
+| `mots_cles` | `[stage python]` | up to 15 |
+| `connecteurs` | `[web, jobicy]` | `web`, `jobicy`, `arbeitnow`, `remoteok`, `himalayas`, `apify` |
+| `exclure` | `[unpaid]` | strict exclusion, applied without the LLM |
+| `fraicheur_jours` | `7` | 1 to 60 |
+| `max_resultats` | `10` | 1 to 30 |
+| `notification` | `app` | `app`, `telegram` or `aucune` |
+| `budget_tokens` | `40000` | optional per-run cap |
+| `apify_actor` | `author/actor-name` | with the `apify` connector |
 
-### Graphe d'une exécution (`backend/app/agent/watch_graph.py`)
+Unknown fields are rejected and errors are shown in the UI. General rules live in
+`config/instructions/AGENT.md` and `scoring.md`, your profile in `config/profil/cv.md` and `preferences.md`.
+
+## How it works
+
+```mermaid
+flowchart LR
+    MD["config/*.md<br/>watches · instructions · profile"] -->|watchdog| API
+    subgraph API["FastAPI (:8000)"]
+        S[APScheduler<br/>cron per watch] --> G[LangGraph<br/>watch graph]
+        C[Chat agent]
+        R[(Profile RAG)]
+        G --> R
+    end
+    G -->|search / read| WEB[DuckDuckGo · job APIs<br/>Apify · web pages]
+    G -->|LLM router| LLM[Groq · Gemini · Mistral · OpenRouter<br/>Ollama · OpenAI · Claude]
+    G -->|MCP streamable HTTP| MCP["Custom MCP server (:8001)"]
+    C --> MCP
+    MCP --> DB[(SQLite<br/>offers · seen URLs · runs)]
+    UI["Next.js (:3000)"] -->|/api proxy + SSE| API
+    CD[Claude Desktop] --> MCP
+```
+
+One run of the watch graph (`backend/app/agent/watch_graph.py`):
 
 ```
 load_context → plan_queries → search → filter_seen → triage → read_pages → extract → score
       ▲                                                                                │
-      └──────── next_round ◄── (pas assez d'offres, budget OK, max 2 tours) ◄──────────┤
+      └──────── next_round ◄── (not enough offers, budget left, max 2 rounds) ◄────────┤
                                                                                        ▼
                                                              save (MCP) → digest → notify
 ```
 
-- **plan_queries** (petit modèle) : requêtes variées, sans répéter celles déjà essayées.
-- **filter_seen** (MCP) : veille incrémentale, une URL déjà traitée n'est jamais relue.
-- **triage** (petit modèle) : tri sur titre + extrait, avant toute lecture de page.
-- **extract** (petit modèle) : fiche structurée Pydantic.
-- **score** (grand modèle) : note sur 100 avec extraits du profil trouvés par le RAG.
-- **next_round** : l'agent reformule lui-même s'il manque des résultats.
-
----
-
-## Fichiers Markdown
-
-```
-config/
-├── instructions/
-│   ├── AGENT.md       # règles générales de l'agent
-│   └── scoring.md     # grille de notation
-├── profil/
-│   ├── cv.md          # indexé dans le RAG
-│   └── preferences.md # toujours injecté au scoring
-└── veilles/
-    └── *.md           # une veille par fichier
-```
-
-Modifier, ajouter ou supprimer un fichier suffit : il est revalidé et replanifié en une seconde.
-Un fichier invalide est désactivé, avec l'erreur affichée dans l'interface.
-
-### Champs de l'en-tête
-
-| Champ | Exemple | Règle |
+| Step | What happens | Model |
 |---|---|---|
-| `nom` | `Stage IA Madagascar` | obligatoire |
-| `planning` | `"0 8 * * 1-5"` | cron, au moins 6 h entre deux exécutions |
-| `actif` | `true` | |
-| `max_resultats` | `10` | 1 à 30 |
-| `score_minimum` | `65` | 0 à 100 |
-| `mots_cles` | `[stage python, dev IA]` | 15 max |
-| `localisation` | `Antananarivo ou télétravail` | |
-| `fraicheur_jours` | `7` | 1 à 60 |
-| `sources` | `[sites carrières]` | indications pour l'agent |
-| `exclure` | `[stage non rémunéré]` | exclusion stricte, sans LLM |
-| `notification` | `app`, `telegram`, `aucune` | |
-| `budget_tokens` | `40000` | optionnel |
-| `langue` | `fr` | |
+| `plan_queries` | varied queries, never repeating the ones already tried | fast |
+| `search` | web and job APIs in parallel, exact and semantic cache | none |
+| `filter_seen` | incremental watch through MCP: a URL is never processed twice | none |
+| `triage` | keeps promising results from title and snippet, before any page is read | fast |
+| `read_pages` | robots.txt, SSRF check, JSON-LD first, page compression | none |
+| `extract` | structured offer validated by Pydantic | fast |
+| `score` | score out of 100 with profile excerpts from the RAG | strong |
 
----
+## LLM providers and routing
 
-## Optimisations
-
-| Technique | Où | Effet mesuré dans l'interface |
+| Provider | Key | Free tier |
 |---|---|---|
-| Veille incrémentale (hash d'URL normalisée) | `repo.filter_unseen` | « Déjà vues ignorées » |
-| Tri sur extraits avant lecture | nœud `triage` | moins de pages lues |
-| Compression des pages (trafilatura + passages similaires) | `tools/web.py` | « Compression des pages » |
-| Routage petit / grand modèle | `llm.py` | appels par taille |
-| Cache exact des réponses LLM (SQLite) | `llm.py` | « Réponses en cache » |
-| Cache sémantique des recherches | `tools/web.py` | événement « Cache sémantique » |
-| Cache des pages (7 jours) | `tools/web.py` | « Réponses en cache » |
-| Prompt à préfixe stable (règles, instructions, veille) | `agent/prompts.py` | cache de prompt fournisseur |
-| Mémoire court terme taillée (`trim_messages`) | `agent/chat_graph.py` | historique borné |
-| Mémoire long terme (retours utilisateur) | `repo.feedback_summary` | injectée dans le prompt |
-| Budget de tokens par exécution | `context.py` | arrêt propre |
+| Groq | `GROQ_API_KEY` | yes |
+| Google Gemini | `GEMINI_API_KEY` | yes |
+| Mistral AI | `MISTRAL_API_KEY` | yes (Experiment plan) |
+| OpenRouter | `OPENROUTER_API_KEY` | `:free` models |
+| Ollama | none (local) | yes |
+| OpenAI | `OPENAI_API_KEY` | no |
+| Anthropic (Claude) | `ANTHROPIC_API_KEY` | no |
 
-## Robustesse
+Keys can be set in `.env` or directly in the **Models** page, where they are encrypted and never
+sent back to the browser. Each provider has a fast model (planning, triage, extraction) and a strong
+model (scoring, digest, chat).
 
-- **Rien n'est perdu en cas d'échec** : une page non analysée (LLM indisponible, erreur réseau passagère,
-  budget atteint) ou une offre au-delà de `max_resultats` n'est pas marquée comme vue. Elle est retentée
-  à l'exécution suivante. Si aucun modèle ne répond, la veille s'arrête avec un message clair.
-- **Arrêt d'une exécution** : bouton « Arrêter » sur la page d'une exécution en cours.
-- **Entretien automatique** : chaque nuit (et au démarrage), les caches expirés et l'historique de plus de
-  45 jours sont supprimés, pour que la base ne grossisse pas indéfiniment.
-- **Export** : bouton « Exporter » sur la page Offres (CSV compatible Excel, filtres appliqués).
+| Routing | Behaviour |
+|---|---|
+| Fixed | always the first active provider |
+| Smart | fast or strong model depending on the task, long inputs escalate, automatic failover |
+| Performance | ranks models on real results (valid answers, latency) with a little exploration |
 
-## Garde-fous
+Every call is measured. Failing models are paused by a circuit breaker, rate limits are retried
+after the delay the provider asks for, and invalid JSON gets one automatic repair attempt.
 
-- **Hiérarchie des instructions** : règles système > `AGENT.md` > fichier de veille (`guardrails.py`).
-- **Contenu web isolé** dans `<contenu_non_fiable>` et lignes d'injection retirées.
-- **Domaines bloqués** : LinkedIn, Facebook, Instagram, X, TikTok.
-- **robots.txt respecté** et délai de 2 s entre deux requêtes vers un même domaine.
-- **Données personnelles filtrées** : seuls les e-mails génériques (contact@, rh@...) sont conservés,
-  téléphones retirés, côté agent et côté serveur MCP.
-- **Validation Pydantic** des fichiers `.md` avant enregistrement et des sorties LLM.
-- **Limites** : fréquence minimale, requêtes, pages, tours et tokens par exécution.
-- **Assistant en lecture seule** : liste blanche d'outils MCP, 12 étapes maximum.
+## MCP server
 
----
+`backend/mcp_server/server.py` is a FastMCP server over streamable HTTP.
 
-## Brancher le serveur MCP sur Claude Desktop
+| Type | Names |
+|---|---|
+| Tools | `list_watches`, `filter_unseen`, `mark_seen`, `save_offers`, `get_new_offers`, `search_offers`, `update_offer_status`, `get_feedback_summary`, `run_watch` |
+| Resources | `watch://{slug}`, `offers://new` |
+| Prompts | `veille(slug)` |
 
-Dans `claude_desktop_config.json` :
+Claude Desktop (`claude_desktop_config.json`):
 
 ```json
 {
   "mcpServers": {
-    "radar": {
-      "command": "npx",
-      "args": ["-y", "mcp-remote", "http://localhost:8001/mcp"]
-    }
+    "radar": { "command": "npx", "args": ["-y", "mcp-remote", "http://localhost:8001/mcp"] }
   }
 }
 ```
 
-Tu peux aussi l'inspecter avec `npx @modelcontextprotocol/inspector`.
+You can also explore it with `npx @modelcontextprotocol/inspector`.
 
-| Type | Nom |
+## Security
+
+Radar is built to run on your own machine. Details and reporting: [SECURITY.md](SECURITY.md).
+
+| Threat | Protection |
 |---|---|
-| tools | `list_watches`, `filter_unseen`, `mark_seen`, `save_offers`, `get_new_offers`, `search_offers`, `update_offer_status`, `get_feedback_summary`, `run_watch` |
-| resources | `watch://{slug}`, `offers://new` |
-| prompts | `veille(slug)` |
+| Prompt injection in web pages | instruction hierarchy, content wrapped in `<contenu_non_fiable>`, suspicious lines removed |
+| SSRF (agent tricked into reading internal URLs) | http(s) only, every resolved IP and every redirect must be public |
+| Leaked API keys | Fernet-encrypted store, write-only API, keys masked in errors and logs |
+| Unauthorised access | ports bound to `127.0.0.1`, optional `RADAR_API_TOKEN` and `RADAR_UI_PASSWORD` |
+| XSS through offer links | only `http(s)` URLs are stored and rendered as links |
+| CSV formula injection | cells starting with `= + - @` are neutralised |
+| Personal data | personal e-mails and phone numbers removed, generic mailboxes kept |
+| Abuse of sites | robots.txt, per-domain delay, LinkedIn and social networks blocked |
+| Runaway costs | minimum 6 h between runs, limits on queries, pages, rounds and tokens |
 
----
+**Opening the UI to your local network:** set `RADAR_UI_PASSWORD`, `RADAR_API_TOKEN` and then
+`RADAR_BIND=0.0.0.0` in `.env`.
 
-## Scénario de démonstration (5 min)
+## Performance and cost
 
-1. **Veilles** → « Nouvelle veille » : écrire un fichier, montrer la validation en direct
-   (essayer `planning: "*/10 * * * *"` pour déclencher le garde-fou de fréquence).
-2. « Enregistrer et lancer » : suivre la timeline en direct (requêtes, tri, garde-fous).
-3. **Offres** : marquer une offre « Intéressé » et une « Ignorer » (mémoire long terme).
-4. Relancer la même veille : montrer « déjà vues ignorées », le cache et la baisse des tokens.
-5. Modifier le fichier `.md` dans un éditeur de texte : la veille est replanifiée automatiquement.
-6. **Assistant** : « Quelles sont mes meilleures offres ? » (appels d'outils visibles).
-7. **Modèles** : passer en mode Performance, tester un modèle, montrer la bascule et les statistiques.
-8. Claude Desktop : appeler `get_new_offers` sur le même serveur MCP.
+| Technique | Where |
+|---|---|
+| Incremental watch (hashed, normalised URLs) | `repo.filter_unseen` |
+| Triage on snippets before reading pages | `triage` node |
+| JSON-LD `JobPosting` read without LLM | `tools/web.py` |
+| Page compression by similarity to the watch goal | `tools/web.py` |
+| Exact LLM cache and semantic search cache (SQLite) | `llm.py`, `tools/web.py` |
+| Batched scoring in one call for one-off searches | `quick_search.py` |
+| Stable prompt prefix for provider prompt caching | `agent/prompts.py` |
+| Trimmed short-term memory, long-term feedback memory | `chat_graph.py`, `repo.feedback_summary` |
+| Token budget per run | `context.py` |
 
-## Développement sans Docker
+## Tests
 
 ```bash
-# backend
+# backend: 100+ tests (guardrails, SSRF, watches, secrets, repository, routing, API, MCP)
+cd backend && pip install -r requirements-dev.txt && python -m pytest
+
+# frontend: types, unit tests, production build
+cd frontend && npm ci && npm run typecheck && npm test && npm run build
+```
+
+GitHub Actions runs both suites, a dependency audit (`pip-audit`, `npm audit`) and the Docker build
+on every push.
+
+## Project structure
+
+```
+radar/
+├── backend/
+│   ├── app/
+│   │   ├── agent/          # LangGraph watch graph, chat agent, prompts, schemas
+│   │   ├── tools/          # web search and reading, job APIs, RAG, embeddings, SSRF guard, MCP client
+│   │   ├── llm.py          # multi-provider router, circuit breaker, cache
+│   │   ├── guardrails.py   # instruction hierarchy, injections, PII
+│   │   ├── secrets_store.py
+│   │   └── main.py         # REST API and SSE
+│   ├── mcp_server/         # custom MCP server
+│   └── tests/
+├── frontend/               # Next.js 16, React 19, Tailwind 4
+├── config/                 # your watches, instructions and profile (Markdown)
+├── docs/screenshots/
+└── docker-compose.yml
+```
+
+## Demo scenario (5 min)
+
+1. **Watches → New watch**: write a file and watch it validate live
+   (try `planning: "*/10 * * * *"` to trigger the frequency guardrail).
+2. **Save and run**: follow the live timeline (queries, triage, guardrails, scored offers).
+3. **Offers**: mark one offer *Interested* and another *Ignore* (long-term memory).
+4. Run the same watch again: already-seen URLs are skipped, caches hit, token usage drops.
+5. Edit the `.md` file in a text editor: the watch is rescheduled automatically.
+6. **Assistant**: "Find Python developer jobs in Antananarivo" (one-off search with cards).
+7. **Models**: switch to Performance routing, test a model, look at the statistics.
+8. **Claude Desktop**: call `get_new_offers` on the same MCP server.
+
+## Development without Docker
+
+```bash
 cd backend && python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 export CONFIG_DIR=../config DATA_DIR=../data MODELS_DIR=../models \
        MCP_URL=http://localhost:8001/mcp API_URL=http://localhost:8000 MCP_HOST=127.0.0.1
-python -m mcp_server.server &          # terminal 1
-uvicorn app.main:app --reload          # terminal 2
+python -m mcp_server.server &
+uvicorn app.main:app --reload
 
-# frontend
 cd frontend && npm install && npm run dev
 ```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for conventions.
+
+## License
+
+[MIT](LICENSE) © 2026 Ny Ranto Joharitsimba

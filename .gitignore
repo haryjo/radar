@@ -1,8 +1,25 @@
+# Secrets et données locales
 .env
+.env.*
+!.env.example
 data/
 models/
+secret.key
+secrets.enc
+
+# Python
 __pycache__/
 *.pyc
 .venv/
+.pytest_cache/
+
+# Node / Next.js
 node_modules/
 .next/
+*.tsbuildinfo
+
+# Divers
+.DS_Store
+Thumbs.db
+*.log
+_export.tar.gz

@@ -1,0 +1,16 @@
+# Code review: any change to these paths requests a review from its owner.
+# Enable "Require review from Code Owners" in Settings > Branches to enforce it.
+# Teammates: add your GitHub username below (one @username per line) for your areas:
+#   backend/  -> interface/tests owner
+#   frontend/ -> interface owner
+#   docker-compose.yml + .github/ -> deployment/security owner
+#   README*, docs/, config/ -> documentation owner
+
+* @haryjo
+backend/app/tools/sources.py @haryjo
+backend/app/llm.py @haryjo
+backend/app/providers.py @haryjo
+backend/app/secrets_store.py @haryjo
+backend/mcp_server/ @haryjo
+.github/ @haryjo
+docker-compose.yml @haryjo

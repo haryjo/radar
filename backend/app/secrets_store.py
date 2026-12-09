@@ -71,6 +71,7 @@ def _load() -> dict[str, str]:
 
 
 def _save(data: dict[str, str]) -> None:
+    global _cache
     path = _store_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
@@ -78,6 +79,7 @@ def _save(data: dict[str, str]) -> None:
     with os.fdopen(fd, "wb") as handle:
         handle.write(_fernet().encrypt(json.dumps(data).encode()))
     os.replace(tmp, path)
+    _cache = (path.stat().st_mtime, dict(data))
 
 
 def get(name: str) -> str:

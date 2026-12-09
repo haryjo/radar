@@ -1,0 +1,17 @@
+[tool.ruff]
+# Lint bloquant en CI : uniquement les erreurs critiques (syntaxe, imports indéfinis).
+# Élargir progressivement (E4/E7 = 70 erreurs relevées, W, B...) sans casser main.
+target-version = "py312"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E9", "F"]
+
+[tool.coverage.run]
+source = ["app"]
+
+[tool.coverage.report]
+# Plancher de couverture backend, relevé au fur et à mesure (45 % mesurés à l'activation).
+# Ne jamais abaisser : uniquement relever quand la couverture réelle augmente.
+fail_under = 40
+show_missing = false

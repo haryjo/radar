@@ -2,7 +2,7 @@
 # ne peut plus être installée par surprise lors d'un build Docker.
 
 # API et planification
-fastapi>=0.115,<1
+fastapi>=0.165.2,<1
 uvicorn[standard]>=0.30,<1
 sse-starlette>=2.1,<4
 pydantic>=2.8,<3

@@ -45,19 +45,35 @@ Code quality analysis runs in CI through SonarQube Cloud (free for public reposi
 instead of a self-hosted SonarQube server, to avoid hosting a database and a scanner locally.
 It activates automatically once configured; until then the CI job logs a warning and skips.
 
-1. Create an account and an organization on <https://sonarcloud.io>, import this repository.
-2. In `sonar-project.properties` (repo root), replace `sonar.organization` and
-   `sonar.projectKey` with the values shown by SonarCloud for this project.
-3. Create a token (My Account > Security) and add it as the `SONAR_TOKEN` repository secret
-   (Settings > Secrets and variables > Actions). Never commit the token.
-4. Once the first analysis is green, add the Sonar quality gate as a required status check
-   in the branch ruleset. Until then it is advisory only, like the dependency audit.
+Two ways to set it up:
+
+- **Repository owner (preferred):** create an account and an organization on
+  <https://sonarcloud.io>, import this repository (this installs the SonarCloud GitHub App,
+  which needs repository admin rights), then fill in `sonar-project.properties` and add the
+  token as the `SONAR_TOKEN` repository secret (Settings > Secrets and variables > Actions).
+- **Personal account, no admin rights needed:** create your own SonarCloud account and
+  organization, then create the project *manually* (do not use the GitHub import flow, which
+  requires admin rights on the repository). Fill in `sonar.organization` and
+  `sonar.projectKey` from that manual project. Analysis then runs locally with your own token
+  (keep it in an environment variable, never commit it) until a repository admin adds the
+  `SONAR_TOKEN` secret to enable the CI job:
+
+  ```bash
+  # PowerShell: $env:SONAR_TOKEN = "..."   (bash: export SONAR_TOKEN=...)
+  docker run --rm -e SONAR_HOST_URL=https://sonarcloud.io -e SONAR_TOKEN \
+    -v "${PWD}:/usr/src" sonarsource/sonar-scanner-cli
+  ```
+
+Once the first analysis is green, add the Sonar quality gate as a required status check
+in the branch ruleset. Until then it is advisory only, like the dependency audit.
+Bandit (below) covers Python security findings in CI regardless of SonarCloud.
 
 ## Checks
 
 ```bash
 cd backend && python -m ruff check app tests
 cd backend && python -m pytest -q --cov=app --cov-report=xml:coverage.xml --cov-fail-under=40
+cd backend && python -m bandit -r app -ll -s B104,B608
 cd frontend && npm run typecheck && npm test && npm run build
 ```
 

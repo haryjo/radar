@@ -33,6 +33,8 @@ jobs:
         run: python -m ruff check app tests
       - name: Tests + couverture
         run: python -m pytest -q --cov=app --cov-report=xml:coverage.xml --cov-fail-under=40
+      - name: Sécurité (Bandit)
+        run: python -m bandit -r app -ll -s B104,B608
       - name: Vérifier la configuration SonarQube Cloud
         id: sonar-check
         env:

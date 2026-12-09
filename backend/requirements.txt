@@ -24,7 +24,7 @@ langchain-anthropic>=1.0,<2
 mcp>=1.25,<2
 
 # Recherche et lecture web
-ddgs>=9.0,<10
+ddgs>=9.16.1,<10
 trafilatura>=2.0,<3
 
 # RAG (100 % local, sans torch)

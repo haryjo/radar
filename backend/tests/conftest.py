@@ -30,6 +30,12 @@ from app.config import settings  # noqa: E402
 settings.ensure_dirs()
 db.init_db()
 
+import time
+
+from app.tools import embeddings
+
+embeddings._failed_at = time.monotonic() + 86400
+
 
 @pytest.fixture(autouse=True)
 def clean_state():

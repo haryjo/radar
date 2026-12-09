@@ -4,9 +4,9 @@ import json
 import logging
 import re
 import time
-from datetime import datetime, timedelta, timezone
-from urllib.parse import urlsplit
+from datetime import UTC, datetime, timedelta
 from typing import Any
+from urllib.parse import urlsplit
 from urllib.robotparser import RobotFileParser
 
 import httpx
@@ -72,7 +72,7 @@ async def search_web(query: str, ctx: RunContext | None = None, max_results: int
                      timelimit: str = "w") -> list[dict]:
     """Recherche web avec deux niveaux de cache : exact puis sémantique (requêtes proches)."""
     query = " ".join(query.split())
-    cutoff = (datetime.now(timezone.utc) - timedelta(hours=settings.search_cache_hours)).isoformat(timespec="seconds")
+    cutoff = (datetime.now(UTC) - timedelta(hours=settings.search_cache_hours)).isoformat(timespec="seconds")
     with db.get_conn() as conn:
         rows = conn.execute("SELECT query, embedding, results FROM search_cache "
                             "WHERE fetched_at >= ? AND timelimit = ? ORDER BY id DESC LIMIT 300",
@@ -87,7 +87,7 @@ async def search_web(query: str, ctx: RunContext | None = None, max_results: int
     vector = None
     try:
         vector = (await aembed([query]))[0]
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         log.warning("Embedding indisponible pour le cache sémantique : %s", exc)
 
     if vector is not None:
@@ -162,7 +162,7 @@ def _iter_jsonld(node: Any):
 def extract_jobposting(html_text: str, url: str) -> dict | None:
     """Offre décrite en JSON-LD schema.org/JobPosting : lue directement, sans LLM."""
     from .sources import _clean
-    for block in re.findall(r'<script[^>]+application/ld\+json[^>]*>(.*?)</script>', html_text, flags=re.S | re.I):
+    for block in re.findall(r'<script[^>]+application/ld\+json[^>]*>(.*?)</script>', html_text, flags=re.DOTALL | re.IGNORECASE):
         try:
             data = json.loads(block.strip())
         except (json.JSONDecodeError, ValueError):
@@ -233,7 +233,7 @@ async def compress(text: str, focus: str, max_chars: int) -> str:
         chunks.append(buffer)
     try:
         vectors = await aembed([focus] + chunks)
-    except Exception:  # noqa: BLE001
+    except Exception:
         return text[:max_chars]
     sims = vectors[1:] @ vectors[0]
     order = [0] + [int(i) for i in np.argsort(-sims) if int(i) != 0]  # le début (titre) est toujours gardé
@@ -260,7 +260,7 @@ async def read_page(url: str, focus: str = "", ctx: RunContext | None = None,
         return {"url": url, "error": f"URL refusée : {exc}"}
 
     key = db.url_hash(url)
-    cutoff = (datetime.now(timezone.utc) - timedelta(days=settings.page_cache_days)).isoformat(timespec="seconds")
+    cutoff = (datetime.now(UTC) - timedelta(days=settings.page_cache_days)).isoformat(timespec="seconds")
     with db.get_conn() as conn:
         cached = conn.execute("SELECT title, published, content, structured FROM page_cache "
                               "WHERE url_hash = ? AND fetched_at >= ?", (key, cutoff)).fetchone()

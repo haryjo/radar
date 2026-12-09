@@ -109,8 +109,8 @@ def render_report(watch: Watch, offers: list[dict], synthesis: str, stats: dict,
             f"- Tokens : {stats.get('tokens_in', 0) + stats.get('tokens_out', 0)}",
             f"- Pages lues : {stats.get('pages_fetched', 0)} (cache : {stats.get('page_cache_hits', 0)})",
             f"- URLs déjà vues ignorées : {stats.get('already_seen', 0)}",
-            f"- Cache LLM : {stats.get('llm_cache_hits', 0)}, cache recherche : "
-            f"{stats.get('search_cache_hits', 0) + stats.get('semantic_cache_hits', 0)}"]
+            (f"- Cache LLM : {stats.get('llm_cache_hits', 0)}, cache recherche : "
+             f"{stats.get('search_cache_hits', 0) + stats.get('semantic_cache_hits', 0)}")]
     return "\n".join(out) + "\n"
 
 

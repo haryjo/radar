@@ -1,6 +1,5 @@
 """Garde-fous : injections de prompt, données personnelles, domaines bloqués, exclusions."""
-from app.guardrails import (SYSTEM_RULES, is_blocked, matches_exclusion, redact_pii, sanitize_untrusted,
-                            wrap_untrusted)
+from app.guardrails import SYSTEM_RULES, is_blocked, matches_exclusion, redact_pii, sanitize_untrusted, wrap_untrusted
 
 
 def test_system_rules_put_untrusted_content_below_instructions():

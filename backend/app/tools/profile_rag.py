@@ -87,7 +87,7 @@ class ProfileIndex:
             try:
                 from flashrank import Ranker
                 self._ranker = Ranker(model_name=settings.reranker_model, cache_dir=str(settings.models_dir))
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 log.warning("Reranker indisponible, ordre RRF conservé : %s", exc)
                 self._ranker_failed = True
         if self._ranker is None:
@@ -122,7 +122,7 @@ class ProfileIndex:
         def run() -> None:
             try:
                 self.build()
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 log.warning("Indexation du profil reportée : %s", exc)
             finally:
                 self._building = False
@@ -140,7 +140,7 @@ class ProfileIndex:
             return self.fallback()
         try:
             return await asyncio.to_thread(self.search, query, k)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log.warning("Recherche profil échouée : %s", exc)
             return self.fallback()
 

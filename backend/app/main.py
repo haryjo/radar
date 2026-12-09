@@ -4,10 +4,10 @@ import csv
 import hmac
 import io
 import json
-import os
 import logging
-from datetime import datetime, timedelta, timezone
+import os
 from contextlib import AsyncExitStack, asynccontextmanager
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -19,18 +19,32 @@ from langgraph.errors import GraphRecursionError
 from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
 
-from . import db, repo
-from . import llm, secrets_store
+from . import db, llm, repo, secrets_store
 from .agent.chat_graph import build_chat_graph, tool_preview
 from .config import settings
-from .providers import (PROVIDERS, TASK_LABELS, LLMSettings, describe_all, dumps_settings, load_llm_settings,
-                        save_llm_settings)
+from .providers import (
+    PROVIDERS,
+    TASK_LABELS,
+    LLMSettings,
+    describe_all,
+    dumps_settings,
+    load_llm_settings,
+    save_llm_settings,
+)
 from .runner import RunManager
 from .scheduler import WatchScheduler
 from .tools.profile_rag import profile_index
 from .tools.sources import CONNECTORS, connector_configured
-from .watches import (WATCH_TEMPLATE, check_slug, delete_watch, load_watch, load_watches, next_fire_times,
-                      parse_watch, save_watch)
+from .watches import (
+    WATCH_TEMPLATE,
+    check_slug,
+    delete_watch,
+    load_watch,
+    load_watches,
+    next_fire_times,
+    parse_watch,
+    save_watch,
+)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("radar.api")
@@ -276,7 +290,7 @@ async def stream_run(run_id: int, request: Request):
                     break
                 try:
                     event = await asyncio.wait_for(queue.get(), timeout=15)
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     continue
                 yield {"data": json.dumps(event, ensure_ascii=False)}
                 if event.get("type") == "end":
@@ -513,7 +527,7 @@ async def llm_models(provider_id: str):
 
 @app.get("/api/llm/stats")
 def llm_stats(days: int = 7):
-    since = (datetime.now(timezone.utc) - timedelta(days=max(1, min(days, 90)))).isoformat(timespec="seconds")
+    since = (datetime.now(UTC) - timedelta(days=max(1, min(days, 90)))).isoformat(timespec="seconds")
     with db.get_conn() as conn:
         rows = conn.execute(
             """SELECT provider, model, COUNT(*) AS calls, SUM(ok) AS ok, AVG(CASE WHEN ok = 1 THEN latency_ms END) AS latency,
@@ -583,7 +597,7 @@ async def chat(body: ChatBody):
                                         pass
         except GraphRecursionError:
             yield {"data": json.dumps({"type": "error", "message": "Limite d'étapes atteinte (garde-fou)."})}
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log.exception("Erreur assistant")
             if isinstance(exc, llm.LLMError):
                 message = str(exc)

@@ -163,7 +163,7 @@ def record_call(target: Target, task: str, ok: bool, latency_ms: int, message: A
                          (db.now_iso(), target.provider, target.model, task, int(ok), latency_ms,
                           int(usage.get("input_tokens", 0)), int(usage.get("output_tokens", 0)),
                           secrets_store.redact(error or "")[:300] or None))
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         log.warning("Statistique LLM non enregistrée : %s", exc)
     _perf_cache.clear()
 
@@ -293,8 +293,8 @@ def content_text(message: Any) -> str:
 
 
 def parse_json(text: str) -> Any:
-    cleaned = re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
-    fence = re.search(r"```(?:json)?\s*(.*?)```", cleaned, flags=re.S)
+    cleaned = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL).strip()
+    fence = re.search(r"```(?:json)?\s*(.*?)```", cleaned, flags=re.DOTALL)
     if fence:
         cleaned = fence.group(1).strip()
     if not cleaned.startswith(("{", "[")):
@@ -340,7 +340,7 @@ async def _invoke(target: Target, messages: list[BaseMessage], json_mode: bool, 
     try:
         async with _semaphore(target.provider, cfg.concurrency):
             message = await asyncio.wait_for(model.ainvoke(messages), timeout=settings.llm_timeout_s + 5)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         error = classify(exc)
         record_call(target, task, False, int((time.monotonic() - started) * 1000), error=f"{error.kind}: {error}")
         raise error from exc
@@ -388,7 +388,7 @@ async def _text_once(target: Target, system: str, user: str, task: str,
                      ctx: RunContext | None, cfg: LLMSettings) -> str:
     message, latency = await _invoke(target, [SystemMessage(system), HumanMessage(user)], False, task, ctx, cfg)
     text = content_text(message).strip()
-    text = re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
+    text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL).strip()
     if not text:
         record_call(target, task, False, latency, message, "invalid_output: réponse vide")
         raise LLMCallError("invalid_output", "réponse vide")

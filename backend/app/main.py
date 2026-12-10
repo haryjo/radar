@@ -6,6 +6,8 @@ import io
 import json
 import os
 import logging
+import re
+import smtplib
 from datetime import datetime, timedelta, timezone
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
@@ -19,7 +21,7 @@ from langgraph.errors import GraphRecursionError
 from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
 
-from . import db, repo
+from . import auth, db, repo
 from . import llm, secrets_store
 from .agent.chat_graph import build_chat_graph, tool_preview
 from .config import settings
@@ -59,9 +61,94 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Radar Veille API", version="1.0.0", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in settings.cors_origins.split(",") if o.strip()],
                    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-                   allow_headers=["Content-Type", "X-Radar-Token"])
+                   allow_headers=["Content-Type", "X-Radar-Token"], allow_credentials=True)
 
-PUBLIC_PATHS = {"/api/health"}
+
+class CredentialsBody(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=12, max_length=128)
+
+
+class ResetBody(BaseModel):
+    token: str = Field(min_length=32, max_length=128)
+    password: str = Field(min_length=12, max_length=128)
+
+
+class ForgotBody(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+
+
+def _normalized_email(email: str) -> str:
+    email = email.strip().lower()
+    if not re.fullmatch(r"[^@\s]{1,64}@[^@\s.]+(?:\.[^@\s.]+)+", email):
+        raise HTTPException(422, "Adresse e-mail invalide")
+    return email
+
+
+def _set_session_cookie(response: Response, token: str) -> None:
+    response.set_cookie(auth.SESSION_COOKIE, token, max_age=auth.SESSION_DAYS * 86400, httponly=True,
+                        secure=settings.auth_cookie_secure, samesite="strict", path="/")
+
+
+@app.get("/api/auth/status")
+def auth_status():
+    return {"configured": auth.has_user()}
+
+
+@app.post("/api/auth/register", status_code=201)
+def auth_register(body: CredentialsBody, response: Response):
+    user_id = auth.register(_normalized_email(body.email), body.password)
+    if user_id is None:
+        raise HTTPException(409, "Un compte existe déjà")
+    _set_session_cookie(response, auth.create_session(user_id))
+    return {"email": _normalized_email(body.email)}
+
+
+@app.post("/api/auth/login")
+def auth_login(body: CredentialsBody, response: Response):
+    email = _normalized_email(body.email)
+    user_id = auth.authenticate(email, body.password)
+    if user_id is None:
+        raise HTTPException(401, "E-mail ou mot de passe incorrect")
+    _set_session_cookie(response, auth.create_session(user_id))
+    return {"email": email}
+
+
+@app.post("/api/auth/logout", status_code=204)
+def auth_logout(request: Request, response: Response):
+    auth.revoke_session(request.cookies.get(auth.SESSION_COOKIE, ""))
+    response.delete_cookie(auth.SESSION_COOKIE, path="/", httponly=True, secure=settings.auth_cookie_secure,
+                           samesite="strict")
+
+
+@app.get("/api/auth/me")
+def auth_me(request: Request):
+    return {"email": request.state.user["email"]}
+
+
+@app.post("/api/auth/forgot-password")
+def auth_forgot_password(body: ForgotBody):
+    if not settings.smtp_host or not (settings.smtp_from or settings.smtp_user):
+        raise HTTPException(503, "La récupération par e-mail n'est pas configurée par l'administrateur.")
+    reset = auth.create_reset_token(_normalized_email(body.email))
+    if reset:
+        try:
+            auth.send_reset_email(*reset)
+        except (OSError, smtplib.SMTPException, RuntimeError) as exc:
+            auth.delete_reset_token(reset[1])
+            log.exception("Échec d'envoi de l'e-mail de réinitialisation")
+            raise HTTPException(503, "Impossible d'envoyer l'e-mail. Réessaie plus tard.") from exc
+    return {"message": "Si cette adresse est associée à un compte, un lien de réinitialisation a été envoyé."}
+
+
+@app.post("/api/auth/reset-password")
+def auth_reset_password(body: ResetBody):
+    if not auth.reset_password(body.token, body.password):
+        raise HTTPException(400, "Lien invalide ou expiré. Demande une nouvelle réinitialisation.")
+    return {"message": "Mot de passe modifié. Tu peux te connecter."}
+
+PUBLIC_PATHS = {"/api/health", "/api/auth/status", "/api/auth/register", "/api/auth/login",
+                "/api/auth/forgot-password", "/api/auth/reset-password"}
 SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
@@ -72,12 +159,18 @@ SECURITY_HEADERS = {
 
 @app.middleware("http")
 async def security(request: Request, call_next):
-    """Jeton d'API (si RADAR_API_TOKEN est défini) et en-têtes de sécurité sur toutes les réponses."""
+    """Authentification, jeton d'API facultatif et en-têtes de sécurité."""
     if settings.api_token and request.method != "OPTIONS" and request.url.path not in PUBLIC_PATHS:
         sent = request.headers.get("x-radar-token", "")
         if not hmac.compare_digest(sent.encode(), settings.api_token.encode()):
             return Response('{"detail":"Jeton d\'API manquant ou invalide"}', status_code=401,
                             media_type="application/json", headers=SECURITY_HEADERS)
+    if request.url.path.startswith("/api/") and request.url.path not in PUBLIC_PATHS and request.method != "OPTIONS":
+        user = auth.session_user(request.cookies.get(auth.SESSION_COOKIE, ""))
+        if user is None:
+            return Response('{"detail":"Authentification requise"}', status_code=401,
+                            media_type="application/json", headers=SECURITY_HEADERS)
+        request.state.user = user
     response = await call_next(request)
     for key, value in SECURITY_HEADERS.items():
         response.headers.setdefault(key, value)

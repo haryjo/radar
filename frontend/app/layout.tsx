@@ -2,6 +2,7 @@ import { GeistMono } from "geist/font/mono";
 import { GeistSans } from "geist/font/sans";
 import type { Metadata, Viewport } from "next";
 import { MobileNav, Sidebar } from "@/components/sidebar";
+import { AuthGuard } from "@/components/auth-guard";
 import { THEME_SCRIPT } from "@/components/theme-toggle";
 import { ToastProvider } from "@/components/toast";
 import "./globals.css";
@@ -26,13 +27,15 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       </head>
       <body className="font-sans">
         <ToastProvider>
-        <div className="flex min-h-dvh">
-          <Sidebar />
-          <main className="min-w-0 flex-1 px-5 pb-24 pt-8 md:px-10 md:pb-12 md:pt-10">
-            <div className="animate-fade-in mx-auto max-w-6xl">{children}</div>
-          </main>
-        </div>
-        <MobileNav />
+          <AuthGuard>
+            <div className="flex min-h-dvh">
+              <Sidebar />
+              <main className="min-w-0 flex-1 px-5 pb-24 pt-8 md:px-10 md:pb-12 md:pt-10">
+                <div className="animate-fade-in mx-auto max-w-6xl">{children}</div>
+              </main>
+              <MobileNav />
+            </div>
+          </AuthGuard>
         </ToastProvider>
       </body>
     </html>

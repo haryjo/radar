@@ -61,7 +61,7 @@ et note les nouvelles offres selon ton CV. Seules les nouvelles offres pertinent
   ponctuelle sur toutes les sources.
 - **Suivi des candidatures.** Vues Retenues, Proches, Intéressé, Candidatures, et export CSV.
 - **Garde-fous et sécurité.** Filtrage des injections de prompt, protection SSRF, masquage des données
-  personnelles, clés API chiffrées, jeton d'API et mot de passe d'interface optionnels.
+  personnelles, clés API chiffrées, compte utilisateur, sessions sécurisées et récupération de mot de passe par e-mail.
 
 ## Captures
 
@@ -93,6 +93,12 @@ docker compose up -d --build
 
 Tous les ports écoutent uniquement sur `127.0.0.1`. Au premier démarrage, les modèles d'embeddings et
 de reranking (environ 400 Mo) sont téléchargés dans le volume `radar-models`.
+
+À la première ouverture, crée le compte unique de Radar depuis **Créer un compte**. Pour activer
+« Mot de passe oublié », configure les variables `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`,
+`SMTP_PASSWORD` et `SMTP_FROM` dans `.env`, puis redémarre les services. Renseigne `APP_URL` avec
+l’adresse publique de l’interface si elle n’est pas `http://localhost:3000`. Si l’interface est
+exposée en HTTPS, active aussi `AUTH_COOKIE_SECURE=true`.
 
 **Tout en local, sans clé :**
 
@@ -251,15 +257,15 @@ Radar est conçu pour tourner sur ta propre machine. Détails et signalement : [
 | Injection de prompt dans les pages web | hiérarchie des instructions, contenu isolé dans `<contenu_non_fiable>`, lignes suspectes retirées |
 | SSRF (agent poussé à lire une URL interne) | http(s) uniquement, chaque IP résolue et chaque redirection doivent être publiques |
 | Fuite de clés API | stockage chiffré (Fernet), API en écriture seule, clés masquées dans les erreurs et journaux |
-| Accès non autorisé | ports liés à `127.0.0.1`, `RADAR_API_TOKEN` et `RADAR_UI_PASSWORD` optionnels |
+| Accès non autorisé | compte unique, cookie de session HttpOnly, mot de passe haché et API protégée |
 | XSS via les liens d'offres | seules les URL `http(s)` sont enregistrées et affichées en lien |
 | Injection de formules CSV | les cellules commençant par `= + - @` sont neutralisées |
 | Données personnelles | e-mails personnels et téléphones retirés, adresses génériques conservées |
 | Abus envers les sites | robots.txt, délai par domaine, LinkedIn et réseaux sociaux bloqués |
 | Coûts incontrôlés | 6 h minimum entre deux exécutions, limites de requêtes, pages, tours et tokens |
 
-**Ouvrir l'interface au réseau local :** dans `.env`, définis `RADAR_UI_PASSWORD`, `RADAR_API_TOKEN`
-puis `RADAR_BIND=0.0.0.0`.
+**Ouvrir l'interface au réseau local :** définis `RADAR_API_TOKEN` et `RADAR_BIND=0.0.0.0`
+dans `.env`, et place l’interface derrière HTTPS avec `AUTH_COOKIE_SECURE=true`.
 
 ## Performance et coût
 

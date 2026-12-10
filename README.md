@@ -59,7 +59,7 @@ and scores new job offers against your CV. Only the new, relevant ones reach you
 - **Assistant.** A chat agent with read-only tools that can also run a one-off search across all sources.
 - **Application tracking.** Kept, near-miss, interested, applied and interview views, plus CSV export.
 - **Guardrails and security.** Prompt-injection filtering, SSRF protection, PII redaction, encrypted
-  API keys, optional API token and UI password.
+  API keys, a user account, secure sessions and email password recovery.
 
 ## Screenshots
 
@@ -91,6 +91,11 @@ docker compose up -d --build
 
 All ports listen on `127.0.0.1` only. The first start downloads the embedding and reranking
 models (about 400 MB) into the `radar-models` volume.
+
+On first visit, create Radar's single account from **Create account**. To enable **Forgot password**,
+configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` and `SMTP_FROM` in `.env`, then
+restart the services. Set `APP_URL` to the public UI address if it is not `http://localhost:3000`.
+When serving the UI over HTTPS, also set `AUTH_COOKIE_SECURE=true`.
 
 **Fully local, no API key:**
 
@@ -243,15 +248,15 @@ Radar is built to run on your own machine. Details and reporting: [SECURITY.md](
 | Prompt injection in web pages | instruction hierarchy, content wrapped in `<contenu_non_fiable>`, suspicious lines removed |
 | SSRF (agent tricked into reading internal URLs) | http(s) only, every resolved IP and every redirect must be public |
 | Leaked API keys | Fernet-encrypted store, write-only API, keys masked in errors and logs |
-| Unauthorised access | ports bound to `127.0.0.1`, optional `RADAR_API_TOKEN` and `RADAR_UI_PASSWORD` |
+| Unauthorised access | single account, HttpOnly session cookie, hashed passwords and protected API |
 | XSS through offer links | only `http(s)` URLs are stored and rendered as links |
 | CSV formula injection | cells starting with `= + - @` are neutralised |
 | Personal data | personal e-mails and phone numbers removed, generic mailboxes kept |
 | Abuse of sites | robots.txt, per-domain delay, LinkedIn and social networks blocked |
 | Runaway costs | minimum 6 h between runs, limits on queries, pages, rounds and tokens |
 
-**Opening the UI to your local network:** set `RADAR_UI_PASSWORD`, `RADAR_API_TOKEN` and then
-`RADAR_BIND=0.0.0.0` in `.env`.
+**Opening the UI to your local network:** set `RADAR_API_TOKEN` and `RADAR_BIND=0.0.0.0`
+in `.env`, and serve the UI behind HTTPS with `AUTH_COOKIE_SECURE=true`.
 
 ## Performance and cost
 

@@ -28,6 +28,7 @@ class Provider:
     json_mode: bool = True          # response_format={"type": "json_object"} disponible
     send_temperature: bool = True   # les modèles de raisonnement OpenAI refusent temperature
     stream_usage: bool = False
+    responses_api: bool = False     # API Responses d'OpenAI (outils + raisonnement sur les modèles GPT-5)
     free_tier: bool = False
     note: str = ""
     keys_url: str = ""
@@ -62,6 +63,7 @@ PROVIDERS: dict[str, Provider] = {p.id: p for p in [
              keys_url="https://aistudio.google.com/apikey"),
     Provider("openai", "OpenAI (ChatGPT)", "openai", "https://api.openai.com/v1", "openai_api_key",
              fast="gpt-5.6-luna", strong="gpt-5.6-terra", send_temperature=False, stream_usage=True,
+             responses_api=True,
              note="Payant. Modèles de raisonnement : la température n'est pas envoyée.",
              keys_url="https://platform.openai.com/api-keys"),
     Provider("anthropic", "Anthropic (Claude)", "anthropic", None, "anthropic_api_key",

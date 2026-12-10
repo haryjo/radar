@@ -1,7 +1,7 @@
 "use client";
 
 import clsx from "clsx";
-import { AlertCircle, Bell, CalendarClock, Play, Plus, Radar } from "lucide-react";
+import { AlertCircle, ArrowRight, Bell, CalendarClock, MapPin, Play, Plus, Radar, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -10,7 +10,7 @@ import { LiveProgress } from "@/components/live-progress";
 import { FilesIllustration } from "@/components/illustrations";
 import { useToast } from "@/components/toast";
 import { Badge, Button, Card, Empty, ErrorNote, PageHeader, Skeleton, ButtonLink } from "@/components/ui";
-import { api, type Watch } from "@/lib/api";
+import { api, type Watch, type WatchExample } from "@/lib/api";
 import { describeCron, relativeTime } from "@/lib/format";
 
 function StatusBadge({ watch }: { watch: Watch }) {
@@ -26,9 +26,11 @@ export default function WatchesPage() {
   const [watches, setWatches] = useState<Watch[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState<string | null>(null);
+  const [examples, setExamples] = useState<WatchExample[]>([]);
 
   useEffect(() => {
     api<Watch[]>("/api/watches").then(setWatches).catch((e: Error) => setError(e.message));
+    api<WatchExample[]>("/api/watches/examples").then(setExamples).catch(() => null);
   }, []);
 
   // Rafraîchissement automatique tant qu'une veille tourne
@@ -130,6 +132,29 @@ export default function WatchesPage() {
           </Card>
         ))}
       </div>
+
+      {examples.length > 0 && (
+        <section className="mt-10">
+          <h2 className="mb-1 flex items-center gap-1.5 text-sm font-semibold"><Sparkles className="size-4 text-accent" />Modèles prêts à l'emploi</h2>
+          <p className="mb-4 text-[13px] text-muted">Des métiers courants qui recrutent beaucoup et dont les offres se trouvent facilement. Choisis-en un, ajuste-le, enregistre.</p>
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            {examples.map((e) => (
+              <Link
+                key={e.slug}
+                href={`/veilles/nouvelle?modele=${e.slug}`}
+                className="group flex flex-col rounded-xl border border-line bg-surface p-4 transition-all hover:-translate-y-0.5 hover:border-ink/15"
+              >
+                <span className="text-[13px] font-medium leading-snug group-hover:text-accent">{e.nom}</span>
+                <span className="mt-1 line-clamp-3 text-[12px] leading-snug text-muted">{e.description}</span>
+                <span className="mt-auto flex items-center justify-between gap-2 pt-3 text-[11px] text-muted">
+                  <span className="flex min-w-0 items-center gap-1 truncate"><MapPin className="size-3 shrink-0" />{e.localisation}</span>
+                  <ArrowRight className="size-3.5 shrink-0 transition-transform group-hover:translate-x-0.5" />
+                </span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
     </>
   );
 }

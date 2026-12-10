@@ -81,7 +81,7 @@ def save_offers(watch: str, offers: list[dict], run_id: int | None = None) -> di
 
 def list_offers(watch: str | None = None, status: str | None = None, min_score: int = 0,
                 search: str | None = None, limit: int = 50, kept: bool | None = None,
-                sort: str = "recent") -> list[dict]:
+                sort: str = "recent", from_query: str | None = None) -> list[dict]:
     """kept=True : offres retenues ; kept=False : offres proches du seuil ; None : toutes."""
     query, params = "SELECT * FROM offers WHERE score >= ?", [min_score]
     if kept is not None:
@@ -95,8 +95,11 @@ def list_offers(watch: str | None = None, status: str | None = None, min_score: 
         query += f" AND status IN ({','.join('?' * len(statuses))})" if statuses else " AND 0"
         params.extend(statuses)
     if search:
-        query += " AND (title LIKE ? OR company LIKE ? OR summary LIKE ? OR skills LIKE ?)"
-        params += [f"%{search}%"] * 4
+        query += " AND (title LIKE ? OR company LIKE ? OR summary LIKE ? OR skills LIKE ? OR location LIKE ?)"
+        params += [f"%{search}%"] * 5
+    if from_query:  # offres trouvées par une requête précise (onglet « Recherches » d'une veille)
+        query += " AND query = ?"
+        params.append(from_query)
     query += " ORDER BY score DESC, found_at DESC LIMIT ?" if sort == "score" else \
         " ORDER BY found_at DESC, score DESC LIMIT ?"
     params.append(max(1, min(limit, 200)))
@@ -274,3 +277,99 @@ def cleanup(page_days: int, search_hours: int, keep_days: int = 45) -> dict:
     with db.get_conn() as conn:
         conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     return removed
+
+
+# ------------------------------------------------------------------ recherches faites par une veille
+
+def watch_searches(watch: str, runs: int = 30) -> dict:
+    """Requêtes lancées par les dernières exécutions d'une veille, regroupées, avec les offres qu'elles ont données."""
+    with db.get_conn() as conn:
+        rows = conn.execute("SELECT id, started_at, events FROM runs WHERE watch = ? ORDER BY id DESC LIMIT ?",
+                            (watch, max(1, min(runs, 100)))).fetchall()
+        found = conn.execute("SELECT query, COUNT(*) AS total, SUM(kept) AS kept, MAX(score) AS best FROM offers "
+                             "WHERE watch = ? AND query IS NOT NULL GROUP BY query", (watch,)).fetchall()
+    offers_by_query = {r["query"]: r for r in found}
+    grouped: dict[str, dict] = {}
+    for row in rows:
+        try:
+            events = json.loads(row["events"] or "[]")
+        except json.JSONDecodeError:
+            continue
+        for event in events:
+            if event.get("kind") != "search":
+                continue
+            for item in (event.get("data") or {}).get("searches", []):
+                text = str(item.get("query") or "").strip()
+                if not text:
+                    continue
+                entry = grouped.setdefault(text, {
+                    "query": text, "sources": [], "results": 0, "errors": 0, "runs": set(),
+                    "last_at": row["started_at"], "last_run_id": row["id"]})
+                label = item.get("label") or item.get("source") or "?"
+                if label not in entry["sources"]:
+                    entry["sources"].append(label)
+                entry["results"] += int(item.get("count") or 0)
+                entry["errors"] += 1 if item.get("error") else 0
+                entry["runs"].add(row["id"])
+    queries = []
+    for entry in grouped.values():
+        stats = offers_by_query.get(entry["query"])
+        queries.append({**entry, "runs": len(entry["runs"]),
+                        "offers": int(stats["total"]) if stats else 0,
+                        "kept": int(stats["kept"] or 0) if stats else 0,
+                        "best_score": int(stats["best"] or 0) if stats else None})
+    queries.sort(key=lambda q: (q["last_at"], q["offers"], q["results"]), reverse=True)
+    return {"runs_scanned": len(rows), "queries": queries}
+
+
+# ------------------------------------------------------------------ historique de l'assistant
+
+def _title_from(message: str) -> str:
+    text = " ".join(message.split())
+    return text if len(text) <= 70 else text[:67].rstrip() + "…"
+
+
+def add_chat_message(chat_id: str, role: str, content: str, tools: list | None = None,
+                     express: dict | None = None, error: str | None = None) -> None:
+    now = db.now_iso()
+    with db.get_conn() as conn:
+        if role == "user":
+            conn.execute("INSERT OR IGNORE INTO chats (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)",
+                         (chat_id, _title_from(content) or "Conversation", now, now))
+        conn.execute("UPDATE chats SET updated_at = ? WHERE id = ?", (now, chat_id))
+        conn.execute("INSERT INTO chat_messages (chat_id, role, content, tools, express, error, created_at) "
+                     "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                     (chat_id, role, content, json.dumps(tools or [], ensure_ascii=False),
+                      json.dumps(express, ensure_ascii=False) if express else None, error, now))
+
+
+def list_chats(limit: int = 50) -> list[dict]:
+    with db.get_conn() as conn:
+        rows = conn.execute("""SELECT c.id, c.title, c.created_at, c.updated_at, COUNT(m.id) AS messages
+                               FROM chats c LEFT JOIN chat_messages m ON m.chat_id = c.id
+                               GROUP BY c.id ORDER BY c.updated_at DESC LIMIT ?""",
+                            (max(1, min(limit, 200)),)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def get_chat(chat_id: str) -> dict | None:
+    with db.get_conn() as conn:
+        chat = conn.execute("SELECT * FROM chats WHERE id = ?", (chat_id,)).fetchone()
+        if chat is None:
+            return None
+        rows = conn.execute("SELECT * FROM chat_messages WHERE chat_id = ? ORDER BY id", (chat_id,)).fetchall()
+    messages = [{"role": r["role"], "content": r["content"], "tools": json.loads(r["tools"] or "[]"),
+                 "express": json.loads(r["express"]) if r["express"] else None, "error": r["error"],
+                 "created_at": r["created_at"]} for r in rows]
+    return {**dict(chat), "messages": messages}
+
+
+def rename_chat(chat_id: str, title: str) -> bool:
+    with db.get_conn() as conn:
+        return conn.execute("UPDATE chats SET title = ? WHERE id = ?", (_title_from(title), chat_id)).rowcount > 0
+
+
+def delete_chat(chat_id: str) -> bool:
+    with db.get_conn() as conn:
+        conn.execute("DELETE FROM chat_messages WHERE chat_id = ?", (chat_id,))
+        return conn.execute("DELETE FROM chats WHERE id = ?", (chat_id,)).rowcount > 0

@@ -31,8 +31,8 @@ from .runner import RunManager
 from .scheduler import WatchScheduler
 from .tools.profile_rag import profile_index
 from .tools.sources import CONNECTORS, connector_configured
-from .watches import (WATCH_TEMPLATE, check_slug, delete_watch, load_watch, load_watches, next_fire_times,
-                      parse_watch, save_watch)
+from .watches import (WATCH_TEMPLATE, check_slug, delete_watch, load_examples, load_watch, load_watches,
+                      next_fire_times, parse_watch, save_watch)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("radar.api")
@@ -191,7 +191,11 @@ class StatusBody(BaseModel):
 
 class ChatBody(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
-    thread_id: str = Field("default", max_length=64)
+    thread_id: str = Field("default", max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+
+
+class RenameBody(BaseModel):
+    title: str = Field(min_length=1, max_length=120)
 
 
 def _watch_out(watch, with_raw: bool = False) -> dict:
@@ -253,6 +257,12 @@ def watch_template():
     return {"content": WATCH_TEMPLATE}
 
 
+@app.get("/api/watches/examples")
+def watch_examples():
+    """Modèles de veilles prêts à l'emploi (métiers courants et très demandés)."""
+    return load_examples()
+
+
 @app.post("/api/watches/validate")
 def validate_watch(body: WatchBody):
     watch = parse_watch("validation", body.content)
@@ -307,6 +317,12 @@ def remove_watch(slug: str):
     _get_watch_or_404(slug)
     delete_watch(slug)
     app.state.scheduler.sync()
+
+
+@app.get("/api/watches/{slug}/searches")
+def watch_searches_route(slug: str, runs: int = 30):
+    _get_watch_or_404(slug)
+    return repo.watch_searches(slug, runs)
 
 
 @app.post("/api/watches/{slug}/run", status_code=202)
@@ -384,9 +400,10 @@ async def stream_run(run_id: int, request: Request):
 
 @app.get("/api/offers")
 def list_offers(watch: str | None = None, status: str | None = None, min_score: int = 0,
-                q: str | None = None, limit: int = 100, kept: bool | None = None, sort: str = "recent"):
+                q: str | None = None, limit: int = 100, kept: bool | None = None, sort: str = "recent",
+                from_query: str | None = None):
     return repo.list_offers(watch=watch, status=status, min_score=min_score, search=q, limit=limit,
-                            kept=kept, sort=sort)
+                            kept=kept, sort=sort, from_query=from_query)
 
 
 class SaveOfferBody(BaseModel):
@@ -638,6 +655,23 @@ async def chat(body: ChatBody):
     except llm.LLMConfigError as exc:
         raise HTTPException(503, str(exc)) from exc
     graph = app.state.chat_graph
+    repo.add_chat_message(body.thread_id, "user", body.message)
+    # Ce que voit l'utilisateur, enregistré à la fin pour l'historique des conversations
+    answer: dict = {"text": "", "tools": [], "express": None, "error": None}
+
+    def remember(event: dict) -> dict:
+        kind = event.get("type")
+        if kind == "token":
+            answer["text"] += event["content"]
+        elif kind == "tool_call":
+            detail = ", ".join(str(v) for v in (event.get("args") or {}).values())
+            answer["tools"].append({"name": event["name"], "detail": detail[:200]})
+        elif kind == "offers":
+            answer["express"] = {"offers": event.get("offers", [])[:8], "sources": event.get("sources", []),
+                                 "total": event.get("total_found", 0), "duration": event.get("duration_s", 0)}
+        elif kind == "error":
+            answer["error"] = event["message"]
+        return {"data": json.dumps(event, ensure_ascii=False)}
 
     async def events():
         config = {"configurable": {"thread_id": body.thread_id}, "recursion_limit": 12}
@@ -651,31 +685,31 @@ async def chat(body: ChatBody):
                         text = llm.content_text(chunk)
                         if text:
                             streamed = True
-                            yield {"data": json.dumps({"type": "token", "content": text})}
+                            yield remember({"type": "token", "content": text})
                 elif mode == "updates":
                     for node, update in (data or {}).items():
                         for message in (update or {}).get("messages", []):
                             if node == "agent" and isinstance(message, AIMessage):
                                 for call in message.tool_calls:
                                     streamed = False
-                                    yield {"data": json.dumps({"type": "tool_call", "name": call["name"],
-                                                               "args": call["args"]}, ensure_ascii=False)}
+                                    yield remember({"type": "tool_call", "name": call["name"],
+                                                    "args": call["args"]})
                                 # Fournisseur sans streaming de jetons : on envoie la réponse entière.
                                 if not message.tool_calls and not streamed and (text := llm.content_text(message)):
-                                    yield {"data": json.dumps({"type": "token", "content": text})}
+                                    yield remember({"type": "token", "content": text})
                             elif node == "tools" and isinstance(message, ToolMessage):
-                                yield {"data": json.dumps({"type": "tool_result", "name": message.name,
-                                                           "preview": tool_preview(message.content)},
-                                                          ensure_ascii=False)}
+                                yield remember({"type": "tool_result", "name": message.name,
+                                                "preview": tool_preview(message.content)})
                                 if message.name == "recherche_express":
                                     # Les offres trouvées s'affichent en cartes dans le chat
                                     try:
                                         found = json.loads(llm.content_text(message))
-                                        yield {"data": json.dumps({"type": "offers", **found}, ensure_ascii=False)}
                                     except (json.JSONDecodeError, TypeError):
-                                        pass
+                                        found = None
+                                    if isinstance(found, dict):
+                                        yield remember({"type": "offers", **found})
         except GraphRecursionError:
-            yield {"data": json.dumps({"type": "error", "message": "Limite d'étapes atteinte (garde-fou)."})}
+            yield remember({"type": "error", "message": "Limite d'étapes atteinte (garde-fou)."})
         except Exception as exc:  # noqa: BLE001
             log.exception("Erreur assistant")
             if isinstance(exc, llm.LLMError):
@@ -684,7 +718,41 @@ async def chat(body: ChatBody):
                 error = llm.classify(exc)
                 message = f"{llm.KIND_LABELS.get(error.kind, 'Erreur')} : {error}"
             message = secrets_store.redact(message)
-            yield {"data": json.dumps({"type": "error", "message": message[:400]}, ensure_ascii=False)}
-        yield {"data": json.dumps({"type": "done"})}
+            yield remember({"type": "error", "message": message[:400]})
+        repo.add_chat_message(body.thread_id, "assistant", answer["text"].strip(), answer["tools"],
+                              answer["express"], answer["error"])
+        yield remember({"type": "done"})
 
     return EventSourceResponse(events())
+
+
+# ------------------------------------------------------------------ historique des conversations
+
+@app.get("/api/chats")
+def list_chats(limit: int = 50):
+    return repo.list_chats(limit)
+
+
+@app.get("/api/chats/{chat_id}")
+def get_chat(chat_id: str):
+    chat = repo.get_chat(chat_id)
+    if chat is None:
+        raise HTTPException(404, "Conversation introuvable")
+    return chat
+
+
+@app.patch("/api/chats/{chat_id}")
+def rename_chat(chat_id: str, body: RenameBody):
+    if not repo.rename_chat(chat_id, body.title):
+        raise HTTPException(404, "Conversation introuvable")
+    return repo.get_chat(chat_id)
+
+
+@app.delete("/api/chats/{chat_id}", status_code=204)
+async def delete_chat(chat_id: str):
+    if not repo.delete_chat(chat_id):
+        raise HTTPException(404, "Conversation introuvable")
+    try:  # oublie aussi la mémoire de l'agent pour ce fil
+        await app.state.checkpointer.adelete_thread(chat_id)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("Mémoire du fil %s non effacée : %s", chat_id, exc)

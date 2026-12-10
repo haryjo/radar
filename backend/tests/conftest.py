@@ -43,6 +43,8 @@ def clean_state():
     with db.get_conn() as conn:
         for table in ("auth_sessions", "password_reset_tokens", "auth_users", "offers", "seen_urls", "runs",
                       "page_cache", "search_cache", "llm_calls", "llm_cache"):
+        for table in ("offers", "seen_urls", "runs", "page_cache", "search_cache", "llm_calls", "llm_cache",
+                      "chats", "chat_messages"):
             conn.execute(f"DELETE FROM {table}")
     for folder in (settings.watches_dir, settings.profile_dir, settings.instructions_dir):
         shutil.rmtree(folder, ignore_errors=True)

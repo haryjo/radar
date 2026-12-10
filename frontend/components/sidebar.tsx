@@ -1,11 +1,10 @@
 "use client";
 
 import clsx from "clsx";
-import { Cpu, FileText, History, LayoutGrid, LogOut, MessageSquare, Radar, UserRound } from "lucide-react";
+import { Cpu, FileText, History, LayoutGrid, MessageSquare, Radar, UserRound } from "lucide-react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { api } from "@/lib/api";
-import { useToast } from "./toast";
+import { usePathname } from "next/navigation";
+import { AccountMenu } from "./account-menu";
 import { StatusPill } from "./status-pill";
 import { ThemeToggle } from "./theme-toggle";
 
@@ -24,16 +23,6 @@ function isActive(pathname: string, href: string) {
 
 export function Sidebar() {
   const pathname = usePathname();
-  const router = useRouter();
-  const toast = useToast();
-  async function logout() {
-    try {
-      await api("/api/auth/logout", { method: "POST" });
-      router.replace("/login");
-    } catch (error) {
-      toast(error instanceof Error ? error.message : "Impossible de fermer la session.", "error");
-    }
-  }
   return (
     <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r border-line bg-surface/70 px-3 py-5 backdrop-blur-xl md:flex">
       <Link href="/" className="mb-8 flex items-center gap-2.5 px-2">
@@ -70,9 +59,7 @@ export function Sidebar() {
       <div className="mt-auto space-y-3 px-1">
         <StatusPill />
         <ThemeToggle />
-        <button onClick={logout} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-sm text-muted hover:bg-ink/[0.04] hover:text-ink">
-          <LogOut className="size-4" /> Déconnexion
-        </button>
+        <AccountMenu />
       </div>
     </aside>
   );
@@ -80,15 +67,6 @@ export function Sidebar() {
 
 export function MobileNav() {
   const pathname = usePathname();
-  const toast = useToast();
-  async function logout() {
-    try {
-      await api("/api/auth/logout", { method: "POST" });
-      window.location.href = "/login";
-    } catch (error) {
-      toast(error instanceof Error ? error.message : "Impossible de fermer la session.", "error");
-    }
-  }
   return (
     <nav className="scroll-thin fixed inset-x-0 bottom-0 z-20 flex overflow-x-auto border-t border-line bg-surface/85 px-1 py-2 backdrop-blur-xl md:hidden">
       {NAV.map(({ href, label, icon: Icon }) => (
@@ -97,9 +75,7 @@ export function MobileNav() {
           {label}
         </Link>
       ))}
-      <button onClick={logout} className="flex min-w-[52px] flex-1 shrink-0 flex-col items-center gap-0.5 text-[10px] text-muted">
-        <LogOut className="size-4" /> Sortir
-      </button>
+      <AccountMenu compact />
       <ThemeToggle compact />
     </nav>
   );

@@ -41,7 +41,8 @@ embeddings._failed_at = time.monotonic() + 86400
 def clean_state():
     """Chaque test part d'une base et d'un dossier de configuration vides."""
     with db.get_conn() as conn:
-        for table in ("offers", "seen_urls", "runs", "page_cache", "search_cache", "llm_calls", "llm_cache"):
+        for table in ("offers", "seen_urls", "runs", "page_cache", "search_cache", "llm_calls", "llm_cache",
+                      "chats", "chat_messages"):
             conn.execute(f"DELETE FROM {table}")
     for folder in (settings.watches_dir, settings.profile_dir, settings.instructions_dir):
         shutil.rmtree(folder, ignore_errors=True)

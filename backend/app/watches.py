@@ -2,6 +2,7 @@
 import os
 import re
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Literal
 from zoneinfo import ZoneInfo
 
@@ -205,3 +206,33 @@ Décris ici ce que tu cherches.
 # Instructions
 - Règles particulières que l'agent doit suivre
 """
+
+
+EXAMPLES_DIR = Path(__file__).parent / "examples"
+# Du métier qui recrute le plus au plus spécialisé
+EXAMPLES_ORDER = ["teleconseiller-antananarivo", "developpeur-web-madagascar", "commercial-madagascar",
+                  "teletravail-francophone", "comptable-assistant", "marketing-digital", "support-informatique",
+                  "data-analyst-remote"]
+
+
+def load_examples() -> list[dict]:
+    """Modèles de veilles livrés avec l'application (métiers courants, faciles à trouver et très demandés)."""
+    examples = []
+    for path in sorted(EXAMPLES_DIR.glob("*.md")):
+        raw = path.read_text(encoding="utf-8")
+        watch = parse_watch(path.stem, raw)
+        if not watch.valid or watch.config is None:
+            continue
+        lines = [line.strip() for line in watch.body.splitlines()]
+        start = lines.index("# Objectif") + 1 if "# Objectif" in lines else 0
+        objective = []
+        for line in lines[start:]:
+            if line.startswith("#"):
+                break
+            if line:
+                objective.append(line)
+        examples.append({"slug": path.stem, "nom": watch.config.nom, "description": " ".join(objective),
+                         "localisation": watch.config.localisation, "connecteurs": watch.config.connecteurs,
+                         "mots_cles": watch.config.mots_cles[:3], "content": raw})
+    rank = {slug: i for i, slug in enumerate(EXAMPLES_ORDER)}
+    return sorted(examples, key=lambda e: (rank.get(e["slug"], len(rank)), e["slug"]))

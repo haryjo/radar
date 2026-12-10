@@ -9,8 +9,9 @@ import asyncio
 import html
 import logging
 import re
-from datetime import datetime, timezone
-from typing import Any, Awaitable, Callable
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
+from typing import Any
 
 import httpx
 
@@ -39,7 +40,7 @@ def _first(item: dict, *keys: str) -> Any:
 
 def _date(value: Any) -> str:
     if isinstance(value, (int, float)) and value > 10**8:
-        return datetime.fromtimestamp(value, tz=timezone.utc).date().isoformat()
+        return datetime.fromtimestamp(value, tz=UTC).date().isoformat()
     return str(value or "")[:10]
 
 

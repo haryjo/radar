@@ -3,6 +3,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import pytest
@@ -30,9 +31,7 @@ from app.config import settings  # noqa: E402
 settings.ensure_dirs()
 db.init_db()
 
-import time
-
-from app.tools import embeddings
+from app.tools import embeddings  # noqa: E402
 
 embeddings._failed_at = time.monotonic() + 86400
 

@@ -1,4 +1,5 @@
 """Chargement et validation des fichiers Markdown (veilles, instructions, profil)."""
+import itertools
 import os
 import re
 from datetime import datetime, timedelta
@@ -66,7 +67,7 @@ class WatchConfig(BaseModel):
             times = next_fire_times(value, count=6)
         except ValueError as exc:
             raise ValueError(f"expression cron invalide ({exc})") from exc
-        gaps = [(b - a).total_seconds() / 3600 for a, b in zip(times, times[1:])]
+        gaps = [(b - a).total_seconds() / 3600 for a, b in itertools.pairwise(times)]
         if gaps and min(gaps) < settings.min_interval_hours:
             raise ValueError(f"fréquence trop élevée : au moins {settings.min_interval_hours} h entre deux exécutions")
         return value
@@ -101,7 +102,7 @@ def _format_errors(exc: ValidationError) -> str:
 def parse_watch(slug: str, raw: str, updated_at: float | None = None) -> Watch:
     try:
         post = frontmatter.loads(raw)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         return Watch(slug=slug, raw=raw, error=f"En-tête YAML illisible : {exc}", updated_at=updated_at)
     body = post.content.strip()
     try:

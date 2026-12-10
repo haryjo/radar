@@ -2,7 +2,7 @@
 import hashlib
 import json
 from collections import Counter
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from . import db
 from .guardrails import redact_pii
@@ -192,12 +192,13 @@ def mark_interrupted_runs() -> None:
 def timeline(days: int = 14) -> dict:
     """Données des graphiques : activité par jour (fuseau local) et distribution des scores."""
     from zoneinfo import ZoneInfo
+
     from .config import settings
     tz = ZoneInfo(settings.timezone)
     today = datetime.now(tz).date()
     keys = [(today - timedelta(days=i)).isoformat() for i in range(days - 1, -1, -1)]
     buckets = {k: Counter() for k in keys}
-    since = (datetime.now(timezone.utc) - timedelta(days=days + 1)).isoformat(timespec="seconds")
+    since = (datetime.now(UTC) - timedelta(days=days + 1)).isoformat(timespec="seconds")
 
     def local_day(iso: str) -> str:
         return datetime.fromisoformat(iso).astimezone(tz).date().isoformat()
@@ -230,7 +231,7 @@ def timeline(days: int = 14) -> dict:
 
 
 def global_stats(days: int = 7) -> dict:
-    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds")
+    since = (datetime.now(UTC) - timedelta(days=days)).isoformat(timespec="seconds")
     with db.get_conn() as conn:
         runs = [json.loads(r["stats"] or "{}") for r in
                 conn.execute("SELECT stats FROM runs WHERE started_at >= ? AND status != 'running'", (since,))]
@@ -257,7 +258,7 @@ def global_stats(days: int = 7) -> dict:
 
 def cleanup(page_days: int, search_hours: int, keep_days: int = 45) -> dict:
     """Supprime les caches expirés et l'historique ancien : la base ne grossit plus sans limite."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     iso = lambda delta: (now - delta).isoformat(timespec="seconds")  # noqa: E731
     with db.get_conn() as conn:
         removed = {

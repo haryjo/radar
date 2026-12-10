@@ -261,6 +261,10 @@ def build_chat_model(target: Target, json_mode: bool = False, for_tools: bool = 
             kwargs["temperature"] = 0
         if provider.stream_usage:
             kwargs["stream_usage"] = True
+        if provider.responses_api:
+            # Les modèles de raisonnement récents refusent les outils sur /v1/chat/completions
+            # (« Function tools with reasoning_effort are not supported ») : on passe par /v1/responses.
+            kwargs["use_responses_api"] = True
         if provider.id == "openrouter":
             kwargs["default_headers"] = {"HTTP-Referer": "http://localhost:3000", "X-Title": "Radar Veille"}
         model = ChatOpenAI(**kwargs)

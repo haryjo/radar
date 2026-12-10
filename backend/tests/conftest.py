@@ -41,6 +41,8 @@ embeddings._failed_at = time.monotonic() + 86400
 def clean_state():
     """Chaque test part d'une base et d'un dossier de configuration vides."""
     with db.get_conn() as conn:
+        for table in ("auth_sessions", "password_reset_tokens", "auth_users", "offers", "seen_urls", "runs",
+                      "page_cache", "search_cache", "llm_calls", "llm_cache"):
         for table in ("offers", "seen_urls", "runs", "page_cache", "search_cache", "llm_calls", "llm_cache",
                       "chats", "chat_messages"):
             conn.execute(f"DELETE FROM {table}")

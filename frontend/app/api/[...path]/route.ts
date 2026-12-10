@@ -13,7 +13,7 @@ const HOP_BY_HOP = new Set(["connection", "keep-alive", "transfer-encoding", "co
 // Jeton partagé avec l'API : ajouté côté serveur, il n'est jamais visible dans le navigateur.
 const API_TOKEN = process.env.RADAR_API_TOKEN ?? "";
 // En-têtes qu'un navigateur ne doit pas pouvoir imposer à l'API.
-const STRIPPED = new Set(["x-radar-token", "cookie", "authorization"]);
+const STRIPPED = new Set(["x-radar-token", "authorization"]);
 
 async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
   const { path } = await ctx.params;

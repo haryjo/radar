@@ -37,6 +37,14 @@ class Settings(BaseSettings):
     # Sécurité
     # Jeton partagé entre l'interface et l'API : si défini, toute route /api (sauf /api/health) l'exige.
     api_token: str = ""
+    auth_cookie_secure: bool = False
+    app_url: str = "http://localhost:3000"
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
+    smtp_use_ssl: bool = False
     # Autorise la lecture d'URL privées (localhost, réseau local). À laisser désactivé : protection SSRF.
     allow_private_urls: bool = False
     max_page_bytes: int = 3_000_000

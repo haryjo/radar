@@ -4,7 +4,7 @@ import hmac
 import secrets
 import smtplib
 import ssl
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage
 
 from . import db
@@ -65,7 +65,7 @@ def authenticate(email: str, password: str) -> int | None:
 
 def create_session(user_id: int) -> str:
     token = secrets.token_urlsafe(32)
-    expires_at = (datetime.now(timezone.utc) + timedelta(days=SESSION_DAYS)).isoformat(timespec="seconds")
+    expires_at = (datetime.now(UTC) + timedelta(days=SESSION_DAYS)).isoformat(timespec="seconds")
     with db.get_conn() as conn:
         conn.execute("DELETE FROM auth_sessions WHERE expires_at <= ?", (db.now_iso(),))
         conn.execute("INSERT INTO auth_sessions(token_hash, user_id, expires_at) VALUES (?, ?, ?)",
@@ -93,7 +93,7 @@ def revoke_session(token: str) -> None:
 
 def create_reset_token(email: str) -> tuple[str, str] | None:
     token = secrets.token_urlsafe(32)
-    expires_at = (datetime.now(timezone.utc) + timedelta(minutes=RESET_MINUTES)).isoformat(timespec="seconds")
+    expires_at = (datetime.now(UTC) + timedelta(minutes=RESET_MINUTES)).isoformat(timespec="seconds")
     with db.get_conn() as conn:
         user = conn.execute("SELECT id FROM auth_users WHERE email = ?", (email,)).fetchone()
         if user is None:

@@ -26,7 +26,6 @@ from ..watches import Watch, read_instructions, read_preferences
 from . import prompts
 from .schemas import ExtractedOffer, OfferScore, QueryPlan, Triage
 
-
 NEAR_MARGIN = 20  # une offre jusqu'à 20 points sous le score minimum est gardée comme « proche »
 
 
@@ -60,7 +59,7 @@ async def load_context(state: WatchState, config) -> dict:
     ctx, watch = _rt(config)
     try:
         feedback = await mcp_call("get_feedback_summary", {"watch": watch.slug})
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         feedback = None
         await ctx.log("warning", f"Mémoire long terme indisponible ({exc.__class__.__name__})")
     system = prompts.build_system_prompt(read_instructions(), watch, feedback)
@@ -133,7 +132,7 @@ async def search(state: WatchState, config) -> dict:
                                                 actor_input=cfg.apify_input) if source == "apify" \
                         else await run_connector(source, query, limit=20)
                     ctx.stats[f"source:{source}"] += len(found)
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 error = str(exc)[:160] or exc.__class__.__name__
                 found = []
         search_log.append({"source": source, "label": CONNECTORS[source]["label"], "query": query,
@@ -237,8 +236,7 @@ def _is_transient(error: str | None) -> bool:
     """Erreur passagère (réseau, quota, serveur) : la page sera relue à la prochaine exécution."""
     if not error:
         return False
-    return error.startswith("erreur réseau") or error in ("HTTP 408", "HTTP 425", "HTTP 429") or \
-        error.startswith("HTTP 5")
+    return error.startswith(("erreur réseau", "HTTP 5")) or error in ("HTTP 408", "HTTP 425", "HTTP 429")
 
 
 async def read_pages(state: WatchState, config) -> dict:

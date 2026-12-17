@@ -1,7 +1,8 @@
 """Contexte d'exécution d'une veille : statistiques, budget de tokens, journal d'événements."""
 from collections import Counter
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Any, Awaitable, Callable
+from typing import Any
 
 from .db import now_iso
 

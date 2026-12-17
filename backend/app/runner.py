@@ -62,7 +62,7 @@ class RunManager:
         except asyncio.CancelledError:
             status, error = "cancelled", "Arrêtée par l'utilisateur"
             await ctx.log("warning", "Exécution arrêtée par l'utilisateur : rien n'a été marqué comme vu")
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log.exception("Échec de la veille %s", watch.slug)
             status, error = "error", str(exc)[:500]
             await ctx.log("error", f"Échec : {error}")

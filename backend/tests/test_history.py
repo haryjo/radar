@@ -12,7 +12,12 @@ from app.watches import load_examples
 
 @pytest.fixture
 def client():
-    return TestClient(app)
+    test_client = TestClient(app)
+    response = test_client.post("/api/auth/register", json={
+        "email": "test@example.com", "password": "un-mot-de-passe-solide",
+    })
+    assert response.status_code == 201
+    return test_client
 
 
 def test_chat_history_is_saved_listed_renamed_and_deleted(client):

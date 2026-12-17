@@ -95,7 +95,7 @@ class WatchScheduler:
     async def _run_job(self, slug: str) -> None:
         try:
             await self.runner.start(slug, trigger="planning")
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log.warning("Exécution planifiée de %s ignorée : %s", slug, exc)
 
     def next_run(self, slug: str) -> str | None:

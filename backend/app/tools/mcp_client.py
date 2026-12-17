@@ -13,10 +13,10 @@ class MCPError(Exception):
 
 
 async def mcp_call(tool: str, arguments: dict[str, Any]) -> Any:
-    async with streamablehttp_client(settings.mcp_url) as (read, write, _):
-        async with ClientSession(read, write) as session:
-            await session.initialize()
-            result = await session.call_tool(tool, arguments)
+    async with streamablehttp_client(settings.mcp_url) as (read, write, _), \
+            ClientSession(read, write) as session:
+        await session.initialize()
+        result = await session.call_tool(tool, arguments)
     text = "".join(getattr(c, "text", "") for c in result.content)
     if result.isError:
         raise MCPError(text or f"Erreur MCP sur {tool}")

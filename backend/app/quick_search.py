@@ -57,7 +57,7 @@ async def quick_search(query: str, location: str = "", sources: list[str] | None
             log.append({"source": source, "label": CONNECTORS[source]["label"], "query": full_query,
                         "count": len(found), "error": None, "ms": int((time.monotonic() - t0) * 1000)})
             return found
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log.append({"source": source, "label": CONNECTORS[source]["label"], "query": full_query,
                         "count": 0, "error": str(exc)[:120] or exc.__class__.__name__,
                         "ms": int((time.monotonic() - t0) * 1000)})

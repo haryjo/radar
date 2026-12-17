@@ -45,7 +45,7 @@ async def recherche_web(requete: str) -> str:
     """Recherche web (DuckDuckGo). Renvoie titres, extraits et URLs."""
     try:
         results = await search_web(requete, max_results=6)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         return f"Recherche indisponible : {exc}"
     listing = "\n".join(f"- {r['title']} | {r['snippet'][:200]} | {r['url']}" for r in results) or "Aucun résultat"
     return wrap_untrusted(listing, "recherche web")[0]
@@ -129,7 +129,7 @@ def build_chat_graph(checkpointer):
         for attempt in range(3):
             try:
                 return {"messages": [await model.ainvoke(messages)]}
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 # Le modèle a inventé un outil (ex. « ouvrir_page ») : on lui rappelle la liste exacte.
                 if attempt == 2 or not any(m in str(exc).lower() for m in INVALID_TOOL_MARKERS):
                     raise

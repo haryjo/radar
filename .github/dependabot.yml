@@ -1,14 +1,49 @@
+# Dependabot policy (see CONTRIBUTING.md "Dependency updates"):
+# - One grouped PR per ecosystem, never one PR per package.
+# - Monthly cadence: at most ~3 PRs/month instead of ~13/month.
+# - At most 1 open PR per ecosystem, so the inbox cannot flood.
+# - Direct dependencies only (transitives are updated via audit fixes).
+# - Severity is triaged in the PR title/body (patch/minor/major) and by CI:
+#   dependency audit + tests must be green before merging. Security updates
+#   (separate Dependabot alerts flow) bypass this schedule and stay immediate.
 version: 2
 updates:
-  - package-ecosystem: pip
-    directory: /backend
+  - package-ecosystem: "pip"
+    directory: "/backend"
     schedule:
-      interval: weekly
-  - package-ecosystem: npm
-    directory: /frontend
+      interval: "monthly"
+      day: 1
+    open-pull-requests-limit: 1
+    groups:
+      python-dependencies:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    commit-message:
+      prefix: "chore(deps)"
+    labels: ["dependencies", "backend"]
+
+  - package-ecosystem: "npm"
+    directory: "/frontend"
     schedule:
-      interval: weekly
-  - package-ecosystem: github-actions
-    directory: /
+      interval: "monthly"
+      day: 1
+    open-pull-requests-limit: 1
+    groups:
+      frontend-dependencies:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    commit-message:
+      prefix: "chore(deps)"
+    labels: ["dependencies", "frontend"]
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
     schedule:
-      interval: monthly
+      interval: "monthly"
+    open-pull-requests-limit: 1
+    groups:
+      ci-actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "chore(ci)"
+    labels: ["dependencies", "ci"]

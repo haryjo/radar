@@ -39,6 +39,23 @@ Unverified. Check with `git log --show-signature -1`. Historical commits made be
 was set up stay Unverified: they are not rewritten (that would change every hash and the
 published tags); signing applies from now on.
 
+## Dependency updates (Dependabot policy)
+
+Dependabot is configured in `.github/dependabot.yml` to stay quiet and actionable:
+
+- **Grouped**: one PR per ecosystem per month (`pip`, `npm`, `github-actions`), never one
+  PR per package. Majors are excluded from groups and reviewed on their own.
+- **Capped**: at most 1 open Dependabot PR per ecosystem, monthly cadence — the inbox and
+  the PR list stay readable.
+- **Severity triage**: minor/patch updates are routine (merge when CI is green). Major
+  updates are read carefully: check the linked release notes and the CI result before
+  merging; a red CI (tests, Docker build, dependency audit) means hold the merge.
+- **Security updates bypass this schedule**: Dependabot security alerts open immediately
+  and should be merged promptly, especially when the dependency audit job reports them.
+- Before merging any Dependabot PR: CI green (Backend, Frontend, Docker images, audit),
+  then merge. Stale PRs based on an old `main` are closed and replaced by the next
+  monthly grouped PR against current `main`.
+
 ## SonarQube Cloud (optional, owner setup)
 
 Code quality analysis runs in CI through SonarQube Cloud (free for public repositories)

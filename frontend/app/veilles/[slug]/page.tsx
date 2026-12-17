@@ -1,7 +1,7 @@
 "use client";
 
 import clsx from "clsx";
-import { ChevronRight, History, Inbox, Play, Settings2, Sparkles } from "lucide-react";
+import { AlertCircle, ChevronRight, History, Inbox, Play, Search, Settings2, Sparkles, X, Zap } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -11,10 +11,10 @@ import { OfferCard } from "@/components/offer-card";
 import { useToast } from "@/components/toast";
 import { Button, Card, Empty, ErrorNote, PageHeader, RunStatusBadge, Segmented, Skeleton } from "@/components/ui";
 import { WatchEditor } from "@/components/watch-editor";
-import { api, type Offer, type Run, type Watch } from "@/lib/api";
-import { compact, dateTime, describeCron } from "@/lib/format";
+import { api, type Offer, type Run, type Watch, type WatchSearches } from "@/lib/api";
+import { compact, dateTime, describeCron, relativeTime } from "@/lib/format";
 
-type Tab = "offers" | "runs" | "settings";
+type Tab = "offers" | "searches" | "runs" | "settings";
 type Kept = "kept" | "near" | "all";
 
 export default function WatchPage() {
@@ -25,6 +25,8 @@ export default function WatchPage() {
   const [kept, setKept] = useState<Kept>("kept");
   const [offers, setOffers] = useState<Offer[] | null>(null);
   const [runs, setRuns] = useState<Run[] | null>(null);
+  const [searches, setSearches] = useState<WatchSearches | null>(null);
+  const [fromQuery, setFromQuery] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [launching, setLaunching] = useState(false);
   const router = useRouter();
@@ -41,9 +43,14 @@ export default function WatchPage() {
   useEffect(() => {
     if (tab !== "offers") return;
     const params = new URLSearchParams({ watch: slug, sort: "score", limit: "200" });
-    if (kept !== "all") params.set("kept", String(kept === "kept"));
+    if (fromQuery) params.set("from_query", fromQuery);
+    else if (kept !== "all") params.set("kept", String(kept === "kept"));
     api<Offer[]>(`/api/offers?${params}`).then(setOffers).catch((e: Error) => setError(e.message));
-  }, [slug, tab, kept, refresh]);
+  }, [slug, tab, kept, refresh, fromQuery]);
+
+  useEffect(() => {
+    if (tab === "searches") api<WatchSearches>(`/api/watches/${slug}/searches`).then(setSearches).catch(() => setSearches({ runs_scanned: 0, queries: [] }));
+  }, [slug, tab, refresh]);
 
   useEffect(() => {
     if (tab === "runs") api<Run[]>(`/api/runs?watch=${slug}&limit=50`).then(setRuns).catch(() => setRuns([]));
@@ -79,6 +86,7 @@ export default function WatchPage() {
 
   const TABS: { value: Tab; label: string; icon: typeof Inbox; count?: number }[] = [
     { value: "offers", label: "Offres", icon: Inbox, count: watch.offers_total },
+    { value: "searches", label: "Recherches", icon: Search },
     { value: "runs", label: "Exécutions", icon: History },
     { value: "settings", label: "Réglages", icon: Settings2 },
   ];
@@ -109,7 +117,7 @@ export default function WatchPage() {
         {TABS.map(({ value, label, icon: Icon, count }) => (
           <button
             key={value}
-            onClick={() => setTab(value)}
+            onClick={() => { setTab(value); if (value === "offers") setFromQuery(null); }}
             className={clsx(
               "-mb-px inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm transition-colors",
               tab === value ? "border-accent font-medium text-ink" : "border-transparent text-muted hover:text-ink",
@@ -124,7 +132,16 @@ export default function WatchPage() {
 
       {tab === "offers" && (
         <>
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          {fromQuery && (
+            <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-accent/30 bg-accent-soft/60 px-3 py-2 text-[13px]">
+              <Search className="size-4 text-accent" />
+              <span className="min-w-0 flex-1 truncate">Offres trouvées par la requête « <b className="font-medium">{fromQuery}</b> »</span>
+              <button onClick={() => setFromQuery(null)} className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-muted hover:bg-ink/5 hover:text-ink">
+                <X className="size-3.5" />Retirer le filtre
+              </button>
+            </div>
+          )}
+          <div className={clsx("mb-4 flex flex-wrap items-center justify-between gap-2", fromQuery && "hidden")}>
             <Segmented<Kept>
               value={kept}
               onChange={setKept}
@@ -144,10 +161,72 @@ export default function WatchPage() {
           )}
           <div className="space-y-3">
             {offers?.map((offer) => (
-              <OfferCard key={offer.id} offer={offer} onChange={(u) => setOffers((all) => all?.map((o) => (o.id === u.id ? u : o)) ?? null)} />
+              <OfferCard key={offer.id} offer={offer} watchName={watch.nom} onChange={(u) => setOffers((all) => all?.map((o) => (o.id === u.id ? u : o)) ?? null)} />
             ))}
           </div>
         </>
+      )}
+
+      {tab === "searches" && (
+        searches === null ? <Skeleton className="h-64" /> : searches.queries.length === 0 ? (
+          <Empty illustration={<RadarIllustration className="size-24" active={false} />} title="Aucune recherche pour l'instant">
+            Les requêtes lancées par l'agent apparaîtront ici après la première exécution.
+          </Empty>
+        ) : (
+          <>
+            <p className="mb-3 text-[12px] text-muted">
+              {searches.queries.length} requêtes différentes sur les {searches.runs_scanned} dernières exécutions.
+              Clique sur une requête pour voir les offres qu'elle a trouvées.
+            </p>
+            <Card className="overflow-hidden">
+              <ul className="divide-y divide-line">
+                {searches.queries.map((q) => (
+                  <li key={q.query} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5">
+                    <div className="min-w-0 flex-1">
+                      <button
+                        onClick={() => { setFromQuery(q.query); setTab("offers"); }}
+                        className="text-left text-sm font-medium hover:text-accent"
+                        title="Voir les offres trouvées par cette requête"
+                      >
+                        « {q.query} »
+                      </button>
+                      <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[12px] text-muted">
+                        <span>{q.sources.join(", ")}</span>
+                        <span>· {q.runs} exécution{q.runs > 1 ? "s" : ""}</span>
+                        <span>· {relativeTime(q.last_at)}</span>
+                        {q.errors > 0 && <span className="inline-flex items-center gap-0.5 text-danger"><AlertCircle className="size-3" />{q.errors} échec{q.errors > 1 ? "s" : ""}</span>}
+                      </p>
+                    </div>
+                    <div className="flex gap-5 text-right text-[12px] text-muted">
+                      <span><span className="block text-sm font-medium text-ink tabular-nums">{q.results}</span>résultats</span>
+                      <span><span className="block text-sm font-medium text-ink tabular-nums">{q.offers}</span>offres</span>
+                      <span><span className="block text-sm font-medium text-ink tabular-nums">{q.best_score ?? "–"}</span>meilleur</span>
+                    </div>
+                    <div className="flex gap-1">
+                      <button
+                        onClick={() => { setFromQuery(q.query); setTab("offers"); }}
+                        disabled={q.offers === 0}
+                        className="inline-flex h-7 items-center gap-1 rounded-md bg-accent-soft px-2 text-[12px] font-medium text-accent disabled:opacity-40"
+                      >
+                        <Inbox className="size-3.5" />Offres
+                      </button>
+                      <Link
+                        href={`/assistant?q=${encodeURIComponent(`Cherche maintenant des offres : ${q.query}`)}`}
+                        className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12px] text-muted hover:bg-ink/5 hover:text-ink"
+                        title="Relancer cette recherche tout de suite avec l'assistant"
+                      >
+                        <Zap className="size-3.5" />Relancer
+                      </Link>
+                      <Link href={`/historique/${q.last_run_id}`} className="inline-flex h-7 items-center rounded-md px-2 text-[12px] text-muted hover:bg-ink/5 hover:text-ink" title="Dernière exécution qui a lancé cette requête">
+                        #{q.last_run_id}
+                      </Link>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          </>
+        )
       )}
 
       {tab === "runs" && (

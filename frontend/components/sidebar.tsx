@@ -4,6 +4,7 @@ import clsx from "clsx";
 import { Cpu, FileText, History, LayoutGrid, MessageSquare, Radar, UserRound } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { AccountMenu } from "./account-menu";
 import { StatusPill } from "./status-pill";
 import { ThemeToggle } from "./theme-toggle";
 
@@ -58,6 +59,7 @@ export function Sidebar() {
       <div className="mt-auto space-y-3 px-1">
         <StatusPill />
         <ThemeToggle />
+        <AccountMenu />
       </div>
     </aside>
   );
@@ -73,6 +75,7 @@ export function MobileNav() {
           {label}
         </Link>
       ))}
+      <AccountMenu compact />
       <ThemeToggle compact />
     </nav>
   );

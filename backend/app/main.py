@@ -6,6 +6,8 @@ import io
 import json
 import logging
 import os
+import re
+import smtplib
 from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -19,7 +21,7 @@ from langgraph.errors import GraphRecursionError
 from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
 
-from . import db, llm, repo, secrets_store
+from . import auth, db, llm, repo, secrets_store
 from .agent.chat_graph import build_chat_graph, tool_preview
 from .config import settings
 from .providers import (
@@ -39,6 +41,7 @@ from .watches import (
     WATCH_TEMPLATE,
     check_slug,
     delete_watch,
+    load_examples,
     load_watch,
     load_watches,
     next_fire_times,
@@ -73,9 +76,94 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Radar Veille API", version="1.0.0", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in settings.cors_origins.split(",") if o.strip()],
                    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-                   allow_headers=["Content-Type", "X-Radar-Token"])
+                   allow_headers=["Content-Type", "X-Radar-Token"], allow_credentials=True)
 
-PUBLIC_PATHS = {"/api/health"}
+
+class CredentialsBody(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=12, max_length=128)
+
+
+class ResetBody(BaseModel):
+    token: str = Field(min_length=32, max_length=128)
+    password: str = Field(min_length=12, max_length=128)
+
+
+class ForgotBody(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+
+
+def _normalized_email(email: str) -> str:
+    email = email.strip().lower()
+    if not re.fullmatch(r"[^@\s]{1,64}@[^@\s.]+(?:\.[^@\s.]+)+", email):
+        raise HTTPException(422, "Adresse e-mail invalide")
+    return email
+
+
+def _set_session_cookie(response: Response, token: str) -> None:
+    response.set_cookie(auth.SESSION_COOKIE, token, max_age=auth.SESSION_DAYS * 86400, httponly=True,
+                        secure=settings.auth_cookie_secure, samesite="strict", path="/")
+
+
+@app.get("/api/auth/status")
+def auth_status():
+    return {"configured": auth.has_user()}
+
+
+@app.post("/api/auth/register", status_code=201)
+def auth_register(body: CredentialsBody, response: Response):
+    user_id = auth.register(_normalized_email(body.email), body.password)
+    if user_id is None:
+        raise HTTPException(409, "Un compte existe déjà")
+    _set_session_cookie(response, auth.create_session(user_id))
+    return {"email": _normalized_email(body.email)}
+
+
+@app.post("/api/auth/login")
+def auth_login(body: CredentialsBody, response: Response):
+    email = _normalized_email(body.email)
+    user_id = auth.authenticate(email, body.password)
+    if user_id is None:
+        raise HTTPException(401, "E-mail ou mot de passe incorrect")
+    _set_session_cookie(response, auth.create_session(user_id))
+    return {"email": email}
+
+
+@app.post("/api/auth/logout", status_code=204)
+def auth_logout(request: Request, response: Response):
+    auth.revoke_session(request.cookies.get(auth.SESSION_COOKIE, ""))
+    response.delete_cookie(auth.SESSION_COOKIE, path="/", httponly=True, secure=settings.auth_cookie_secure,
+                           samesite="strict")
+
+
+@app.get("/api/auth/me")
+def auth_me(request: Request):
+    return {"email": request.state.user["email"]}
+
+
+@app.post("/api/auth/forgot-password")
+def auth_forgot_password(body: ForgotBody):
+    if not settings.smtp_host or not (settings.smtp_from or settings.smtp_user):
+        raise HTTPException(503, "La récupération par e-mail n'est pas configurée par l'administrateur.")
+    reset = auth.create_reset_token(_normalized_email(body.email))
+    if reset:
+        try:
+            auth.send_reset_email(*reset)
+        except (OSError, smtplib.SMTPException, RuntimeError) as exc:
+            auth.delete_reset_token(reset[1])
+            log.exception("Échec d'envoi de l'e-mail de réinitialisation")
+            raise HTTPException(503, "Impossible d'envoyer l'e-mail. Réessaie plus tard.") from exc
+    return {"message": "Si cette adresse est associée à un compte, un lien de réinitialisation a été envoyé."}
+
+
+@app.post("/api/auth/reset-password")
+def auth_reset_password(body: ResetBody):
+    if not auth.reset_password(body.token, body.password):
+        raise HTTPException(400, "Lien invalide ou expiré. Demande une nouvelle réinitialisation.")
+    return {"message": "Mot de passe modifié. Tu peux te connecter."}
+
+PUBLIC_PATHS = {"/api/health", "/api/auth/status", "/api/auth/register", "/api/auth/login",
+                "/api/auth/forgot-password", "/api/auth/reset-password"}
 SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
@@ -86,12 +174,18 @@ SECURITY_HEADERS = {
 
 @app.middleware("http")
 async def security(request: Request, call_next):
-    """Jeton d'API (si RADAR_API_TOKEN est défini) et en-têtes de sécurité sur toutes les réponses."""
+    """Authentification, jeton d'API facultatif et en-têtes de sécurité."""
     if settings.api_token and request.method != "OPTIONS" and request.url.path not in PUBLIC_PATHS:
         sent = request.headers.get("x-radar-token", "")
         if not hmac.compare_digest(sent.encode(), settings.api_token.encode()):
             return Response('{"detail":"Jeton d\'API manquant ou invalide"}', status_code=401,
                             media_type="application/json", headers=SECURITY_HEADERS)
+    if request.url.path.startswith("/api/") and request.url.path not in PUBLIC_PATHS and request.method != "OPTIONS":
+        user = auth.session_user(request.cookies.get(auth.SESSION_COOKIE, ""))
+        if user is None:
+            return Response('{"detail":"Authentification requise"}', status_code=401,
+                            media_type="application/json", headers=SECURITY_HEADERS)
+        request.state.user = user
     response = await call_next(request)
     for key, value in SECURITY_HEADERS.items():
         response.headers.setdefault(key, value)
@@ -112,7 +206,11 @@ class StatusBody(BaseModel):
 
 class ChatBody(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
-    thread_id: str = Field("default", max_length=64)
+    thread_id: str = Field("default", max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+
+
+class RenameBody(BaseModel):
+    title: str = Field(min_length=1, max_length=120)
 
 
 def _watch_out(watch, with_raw: bool = False) -> dict:
@@ -174,6 +272,12 @@ def watch_template():
     return {"content": WATCH_TEMPLATE}
 
 
+@app.get("/api/watches/examples")
+def watch_examples():
+    """Modèles de veilles prêts à l'emploi (métiers courants et très demandés)."""
+    return load_examples()
+
+
 @app.post("/api/watches/validate")
 def validate_watch(body: WatchBody):
     watch = parse_watch("validation", body.content)
@@ -228,6 +332,12 @@ def remove_watch(slug: str):
     _get_watch_or_404(slug)
     delete_watch(slug)
     app.state.scheduler.sync()
+
+
+@app.get("/api/watches/{slug}/searches")
+def watch_searches_route(slug: str, runs: int = 30):
+    _get_watch_or_404(slug)
+    return repo.watch_searches(slug, runs)
 
 
 @app.post("/api/watches/{slug}/run", status_code=202)
@@ -305,9 +415,10 @@ async def stream_run(run_id: int, request: Request):
 
 @app.get("/api/offers")
 def list_offers(watch: str | None = None, status: str | None = None, min_score: int = 0,
-                q: str | None = None, limit: int = 100, kept: bool | None = None, sort: str = "recent"):
+                q: str | None = None, limit: int = 100, kept: bool | None = None, sort: str = "recent",
+                from_query: str | None = None):
     return repo.list_offers(watch=watch, status=status, min_score=min_score, search=q, limit=limit,
-                            kept=kept, sort=sort)
+                            kept=kept, sort=sort, from_query=from_query)
 
 
 class SaveOfferBody(BaseModel):
@@ -559,6 +670,23 @@ async def chat(body: ChatBody):
     except llm.LLMConfigError as exc:
         raise HTTPException(503, str(exc)) from exc
     graph = app.state.chat_graph
+    repo.add_chat_message(body.thread_id, "user", body.message)
+    # Ce que voit l'utilisateur, enregistré à la fin pour l'historique des conversations
+    answer: dict = {"text": "", "tools": [], "express": None, "error": None}
+
+    def remember(event: dict) -> dict:
+        kind = event.get("type")
+        if kind == "token":
+            answer["text"] += event["content"]
+        elif kind == "tool_call":
+            detail = ", ".join(str(v) for v in (event.get("args") or {}).values())
+            answer["tools"].append({"name": event["name"], "detail": detail[:200]})
+        elif kind == "offers":
+            answer["express"] = {"offers": event.get("offers", [])[:8], "sources": event.get("sources", []),
+                                 "total": event.get("total_found", 0), "duration": event.get("duration_s", 0)}
+        elif kind == "error":
+            answer["error"] = event["message"]
+        return {"data": json.dumps(event, ensure_ascii=False)}
 
     async def events():
         config = {"configurable": {"thread_id": body.thread_id}, "recursion_limit": 12}
@@ -572,31 +700,31 @@ async def chat(body: ChatBody):
                         text = llm.content_text(chunk)
                         if text:
                             streamed = True
-                            yield {"data": json.dumps({"type": "token", "content": text})}
+                            yield remember({"type": "token", "content": text})
                 elif mode == "updates":
                     for node, update in (data or {}).items():
                         for message in (update or {}).get("messages", []):
                             if node == "agent" and isinstance(message, AIMessage):
                                 for call in message.tool_calls:
                                     streamed = False
-                                    yield {"data": json.dumps({"type": "tool_call", "name": call["name"],
-                                                               "args": call["args"]}, ensure_ascii=False)}
+                                    yield remember({"type": "tool_call", "name": call["name"],
+                                                    "args": call["args"]})
                                 # Fournisseur sans streaming de jetons : on envoie la réponse entière.
                                 if not message.tool_calls and not streamed and (text := llm.content_text(message)):
-                                    yield {"data": json.dumps({"type": "token", "content": text})}
+                                    yield remember({"type": "token", "content": text})
                             elif node == "tools" and isinstance(message, ToolMessage):
-                                yield {"data": json.dumps({"type": "tool_result", "name": message.name,
-                                                           "preview": tool_preview(message.content)},
-                                                          ensure_ascii=False)}
+                                yield remember({"type": "tool_result", "name": message.name,
+                                                "preview": tool_preview(message.content)})
                                 if message.name == "recherche_express":
                                     # Les offres trouvées s'affichent en cartes dans le chat
                                     try:
                                         found = json.loads(llm.content_text(message))
-                                        yield {"data": json.dumps({"type": "offers", **found}, ensure_ascii=False)}
                                     except (json.JSONDecodeError, TypeError):
-                                        pass
+                                        found = None
+                                    if isinstance(found, dict):
+                                        yield remember({"type": "offers", **found})
         except GraphRecursionError:
-            yield {"data": json.dumps({"type": "error", "message": "Limite d'étapes atteinte (garde-fou)."})}
+            yield remember({"type": "error", "message": "Limite d'étapes atteinte (garde-fou)."})
         except Exception as exc:
             log.exception("Erreur assistant")
             if isinstance(exc, llm.LLMError):
@@ -605,7 +733,41 @@ async def chat(body: ChatBody):
                 error = llm.classify(exc)
                 message = f"{llm.KIND_LABELS.get(error.kind, 'Erreur')} : {error}"
             message = secrets_store.redact(message)
-            yield {"data": json.dumps({"type": "error", "message": message[:400]}, ensure_ascii=False)}
-        yield {"data": json.dumps({"type": "done"})}
+            yield remember({"type": "error", "message": message[:400]})
+        repo.add_chat_message(body.thread_id, "assistant", answer["text"].strip(), answer["tools"],
+                              answer["express"], answer["error"])
+        yield remember({"type": "done"})
 
     return EventSourceResponse(events())
+
+
+# ------------------------------------------------------------------ historique des conversations
+
+@app.get("/api/chats")
+def list_chats(limit: int = 50):
+    return repo.list_chats(limit)
+
+
+@app.get("/api/chats/{chat_id}")
+def get_chat(chat_id: str):
+    chat = repo.get_chat(chat_id)
+    if chat is None:
+        raise HTTPException(404, "Conversation introuvable")
+    return chat
+
+
+@app.patch("/api/chats/{chat_id}")
+def rename_chat(chat_id: str, body: RenameBody):
+    if not repo.rename_chat(chat_id, body.title):
+        raise HTTPException(404, "Conversation introuvable")
+    return repo.get_chat(chat_id)
+
+
+@app.delete("/api/chats/{chat_id}", status_code=204)
+async def delete_chat(chat_id: str):
+    if not repo.delete_chat(chat_id):
+        raise HTTPException(404, "Conversation introuvable")
+    try:  # oublie aussi la mémoire de l'agent pour ce fil
+        await app.state.checkpointer.adelete_thread(chat_id)
+    except Exception as exc:
+        log.warning("Mémoire du fil %s non effacée : %s", chat_id, exc)

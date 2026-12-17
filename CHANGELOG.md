@@ -3,6 +3,18 @@
 All notable changes to this project are documented here. Format based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+- Assistant chat history: conversations are saved, listed, reopened, renamed and deleted (`/api/chats`).
+- "Searches" tab on each watch: every query run by the agent, its sources, results and the offers it found.
+- Offer details panel with every field (salary, contract, reasons, red flags, source query).
+- Eight ready-to-use watch templates for common, in-demand jobs (`/api/watches/examples`).
+
+### Fixed
+- OpenAI GPT-5 models now go through the Responses API, which fixes the error
+  "Function tools with reasoning_effort are not supported" in the assistant.
+
 ## [1.0.0] - 2026-12-08
 
 ### Added

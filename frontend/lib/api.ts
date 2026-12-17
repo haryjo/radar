@@ -305,3 +305,55 @@ export interface Health {
   provider: string | null;
   providers_ready: number;
 }
+
+export interface ChatTool {
+  name: string;
+  detail: string;
+}
+
+export interface ChatExpress {
+  offers: ExpressOffer[];
+  sources: SearchLogEntry[];
+  total: number;
+  duration: number;
+}
+
+export interface ChatSummary {
+  id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+  messages: number;
+}
+
+export interface ChatDetail extends Omit<ChatSummary, "messages"> {
+  messages: { role: "user" | "assistant"; content: string; tools: ChatTool[]; express: ChatExpress | null; error: string | null; created_at: string }[];
+}
+
+export interface WatchSearch {
+  query: string;
+  sources: string[];
+  results: number;
+  errors: number;
+  runs: number;
+  last_at: string;
+  last_run_id: number;
+  offers: number;
+  kept: number;
+  best_score: number | null;
+}
+
+export interface WatchSearches {
+  runs_scanned: number;
+  queries: WatchSearch[];
+}
+
+export interface WatchExample {
+  slug: string;
+  nom: string;
+  description: string;
+  localisation: string | null;
+  connecteurs: string[];
+  mots_cles: string[];
+  content: string;
+}

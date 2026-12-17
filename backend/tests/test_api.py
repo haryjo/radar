@@ -10,7 +10,57 @@ from app.main import app
 @pytest.fixture
 def client():
     # Sans « with » : le cycle de vie (planificateur, index RAG) ne démarre pas, inutile ici.
-    return TestClient(app)
+    test_client = TestClient(app)
+    response = test_client.post("/api/auth/register", json={
+        "email": "test@example.com", "password": "un-mot-de-passe-solide",
+    })
+    assert response.status_code == 201
+    cookie = response.headers["set-cookie"].lower()
+    assert "httponly" in cookie and "samesite=strict" in cookie
+    return test_client
+
+
+def test_register_login_and_single_account(client):
+    assert client.get("/api/auth/me").json() == {"email": "test@example.com"}
+    assert client.post("/api/auth/register", json={
+        "email": "other@example.com", "password": "un-autre-mot-de-passe",
+    }).status_code == 409
+    client.post("/api/auth/logout")
+    assert client.get("/api/auth/me").status_code == 401
+    assert client.get("/api/secrets").status_code == 401
+    assert client.post("/api/auth/login", json={
+        "email": "TEST@example.com", "password": "un-mot-de-passe-solide",
+    }).status_code == 200
+    assert client.post("/api/auth/login", json={
+        "email": "test@example.com", "password": "mauvais-mot-de-passe",
+    }).status_code == 401
+
+
+def test_password_reset_invalidates_sessions(client, monkeypatch):
+    sent = {}
+    monkeypatch.setattr(settings, "smtp_host", "smtp.example.com")
+    monkeypatch.setattr(settings, "smtp_from", "radar@example.com")
+    monkeypatch.setattr("app.auth.send_reset_email", lambda email, token: sent.update(email=email, token=token))
+
+    response = client.post("/api/auth/forgot-password", json={"email": "test@example.com"})
+    assert response.status_code == 200
+    assert "test@example.com" not in response.text
+    assert client.post("/api/auth/reset-password", json={
+        "token": sent["token"], "password": "un-nouveau-mot-de-passe",
+    }).status_code == 200
+    assert client.get("/api/auth/me").status_code == 401
+    assert client.post("/api/auth/login", json={
+        "email": "test@example.com", "password": "un-nouveau-mot-de-passe",
+    }).status_code == 200
+    assert client.post("/api/auth/reset-password", json={
+        "token": sent["token"], "password": "encore-un-mot-de-passe",
+    }).status_code == 400
+
+
+def test_forgot_password_requires_smtp_configuration(client, monkeypatch):
+    monkeypatch.setattr(settings, "smtp_host", "")
+    response = client.post("/api/auth/forgot-password", json={"email": "test@example.com"})
+    assert response.status_code == 503
 
 
 def test_security_headers_are_present(client):

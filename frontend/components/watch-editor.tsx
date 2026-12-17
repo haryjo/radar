@@ -25,12 +25,12 @@ function bodyOf(content: string) {
   return content.replace(/^---[\s\S]*?---\s*/, "");
 }
 
-export function WatchEditor({ slug, initial, embedded = false }: { slug?: string; initial: string; embedded?: boolean }) {
+export function WatchEditor({ slug, initial, embedded = false, suggestedSlug = "" }: { slug?: string; initial: string; embedded?: boolean; suggestedSlug?: string }) {
   const router = useRouter();
   const toast = useToast();
   const isNew = !slug;
   const [content, setContent] = useState(initial);
-  const [newSlug, setNewSlug] = useState("");
+  const [newSlug, setNewSlug] = useState(suggestedSlug);
   const [slugTouched, setSlugTouched] = useState(false);
   const [validation, setValidation] = useState<Validation | null>(null);
   const [tab, setTab] = useState<"form" | "edit" | "preview">("form");

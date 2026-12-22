@@ -25,7 +25,7 @@ mcp>=1.25,<2
 
 # Recherche et lecture web
 ddgs>=9.0,<10
-trafilatura>=2.0,<3
+trafilatura>=2.4.0,<3
 
 # RAG (100 % local, sans torch)
 fastembed>=0.5,<1
